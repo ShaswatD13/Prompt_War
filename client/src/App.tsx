@@ -39,10 +39,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [aiReady, setAiReady] = useState<boolean | null>(null);
-  const [vizStep, setVizStep] = useState(0);
   const [practice, setPractice] = useState<PracticeInfo | null>(null);
   const [practices, setPractices] = useState<PracticeListItem[]>([]);
-  const [workspaceTab, setWorkspaceTab] = useState<'canvas' | 'code'>('canvas');
+  const [workspaceTab, setWorkspaceTab] = useState<'canvas' | 'visual' | 'code'>('canvas');
   const [confirmPassed, setConfirmPassed] = useState(false);
   /** When true, open Arena on Practice phase (direct jump). */
   const [arenaPreferPractice, setArenaPreferPractice] = useState(false);
@@ -82,7 +81,6 @@ export default function App() {
       setSession(s);
       setPractice(s.practice);
       setDraft('');
-      setVizStep(0);
       setWorkspaceTab('canvas');
       setConfirmPassed(false);
       setScreen('workspace');
@@ -103,7 +101,7 @@ export default function App() {
       const next = await sendMessage(session.sessionId, draft, crypto.randomUUID());
       setSession(next);
       setDraft('');
-      if (next.solutionRevealed) setVizStep((next.solution?.iterations.length || 1) - 1);
+      if (next.solutionRevealed) setWorkspaceTab('visual');
       refreshHealth();
     } catch (e) {
       setDraft(preserved);
@@ -120,7 +118,7 @@ export default function App() {
     try {
       const next = await revealSolution(session.sessionId);
       setSession(next);
-      setVizStep((next.solution?.iterations.length || 1) - 1);
+      setWorkspaceTab('visual');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Reveal failed');
     } finally {
@@ -140,7 +138,6 @@ export default function App() {
       setSession(next);
       setPractice(next.practice);
       setDraft('');
-      setVizStep(0);
       setWorkspaceTab('canvas');
       setConfirmPassed(false);
       setScreen('workspace');
@@ -186,13 +183,14 @@ export default function App() {
       }
       if (step === 'visual') {
         if (session) {
+          setWorkspaceTab('visual');
           setScreen('workspace');
-          window.setTimeout(() => {
-            document
-              .querySelector('[aria-label="Visual Tutor"], [aria-label="Visual Tutor locked"]')
-              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 50);
+          return;
         }
+        void (async () => {
+          await begin('primary');
+          setWorkspaceTab('visual');
+        })();
         return;
       }
       if (step === 'confirm') {
@@ -305,6 +303,7 @@ export default function App() {
     runCompleted: Boolean(session?.runCompleted),
     solutionRevealed: Boolean(session?.solutionRevealed),
     confirmPassed,
+    workspaceTab,
   };
   const arenaUnlocked = practiceArenaUnlocked(session?.runCompleted);
   const arenaInitialPhase =
@@ -388,7 +387,7 @@ export default function App() {
       />
 
       <div className="mx-auto max-w-7xl px-4 pt-6 md:px-6">
-        <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="mb-5 flex flex-wrap items-center gap-2">
           <LearningPath ctx={journeyCtx} onSelect={onJourneySelect} className="min-w-0 flex-1" />
           <button
             type="button"
@@ -399,87 +398,78 @@ export default function App() {
           </button>
         </div>
 
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted self-center">Jump ahead:</span>
-          <button
-            type="button"
-            className="lift rounded-lg border border-pink/30 bg-pink/10 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-pink/20"
-            onClick={() => openArena(false)}
-          >
-            Confirm concepts
-          </button>
-          <button
-            type="button"
-            className="lift rounded-lg border border-coral/30 bg-coral/10 px-3 py-1.5 text-xs font-semibold text-coral hover:bg-coral/15"
-            onClick={() => openArena(true)}
-          >
-            Practice drills
-          </button>
-          {session.runCompleted ? (
-            <>
-              <span className="mx-1 text-muted">·</span>
-              <span className="text-xs text-muted self-center">Another instance:</span>
-              {practices.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="lift rounded-lg border border-line bg-surface px-3 py-1.5 text-xs hover:bg-butter disabled:opacity-50"
-                  disabled={busy}
-                  onClick={() => void reset(p.id)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </>
-          ) : null}
-        </div>
+        {session.runCompleted ? (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="self-center text-xs text-muted">Another instance:</span>
+            {practices.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs hover:bg-butter disabled:opacity-50"
+                disabled={busy}
+                onClick={() => void reset(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
-        <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1.1fr)_minmax(0,1fr)] lg:items-start">
+        <div className="grid gap-5 lg:grid-cols-[220px_minmax(0,1.15fr)_minmax(280px,0.95fr)] lg:items-start">
           <div className="order-2 lg:order-1">
-            <ProblemPanel session={session} vizStep={vizStep} onVizStep={setVizStep} compact />
+            <ProblemPanel session={session} compact />
           </div>
 
           <div className="order-1 space-y-4 lg:order-2">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                  workspaceTab === 'canvas'
-                    ? 'border-coral bg-coral/15 text-coral'
-                    : 'border-line bg-canvas text-muted'
-                }`}
-                onClick={() => setWorkspaceTab('canvas')}
-              >
-                Problem canvas
-              </button>
-              <button
-                type="button"
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                  workspaceTab === 'code'
-                    ? 'border-blue bg-blue/10 text-blue'
-                    : 'border-line bg-canvas text-muted'
-                }`}
-                onClick={() => setWorkspaceTab('code')}
-              >
-                Code Mode
-              </button>
+            <div
+              className="flex flex-wrap gap-1 rounded-xl border border-line bg-canvas/80 p-1"
+              role="tablist"
+              aria-label="Workspace panels"
+            >
+              {(
+                [
+                  { id: 'canvas' as const, label: 'Problem' },
+                  { id: 'visual' as const, label: 'Visual' },
+                  { id: 'code' as const, label: 'Code' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceTab === tab.id}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                    workspaceTab === tab.id
+                      ? 'bg-surface text-coral shadow-sm ring-1 ring-coral/25'
+                      : 'text-muted hover:bg-butter/60 hover:text-ink'
+                  }`}
+                  onClick={() => setWorkspaceTab(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             {workspaceTab === 'canvas' ? (
-              <ProblemCanvas session={session} vizStep={vizStep} onVizStep={setVizStep} />
-            ) : (
+              <ProblemCanvas
+                session={session}
+                onOpenVisual={() => setWorkspaceTab('visual')}
+              />
+            ) : null}
+            {workspaceTab === 'visual' ? (
+              <VisualTutor
+                array={session.practice.array}
+                target={session.practice.target}
+                solution={session.solution}
+                unlocked={visualUnlocked}
+              />
+            ) : null}
+            {workspaceTab === 'code' ? (
               <CodeMode
                 revealed={session.solutionRevealed}
                 onOpenCodeLab={() => setScreen('codelab')}
               />
-            )}
-
-            <VisualTutor
-              array={session.practice.array}
-              target={session.practice.target}
-              solution={session.solution}
-              unlocked={visualUnlocked}
-            />
+            ) : null}
 
             {session.runCompleted && session.report ? (
               <LearningReportView
@@ -489,14 +479,6 @@ export default function App() {
                 busy={busy}
               />
             ) : null}
-
-            <PracticeArena
-              key={`ws-arena-${confirmPassed}`}
-              unlocked={arenaUnlocked}
-              onConfirmPassedChange={setConfirmPassed}
-              initialPhase={confirmPassed ? 'practice' : 'confirm'}
-              seedConfirmPassed={confirmPassed}
-            />
           </div>
 
           <div className="order-3 space-y-4">

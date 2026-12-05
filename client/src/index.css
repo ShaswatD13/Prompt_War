@@ -287,7 +287,15 @@ body {
 .visual-tutor-controls {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
+}
+
+.visual-tutor-controls .btn-primary,
+.visual-tutor-controls .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .thinking-dot {

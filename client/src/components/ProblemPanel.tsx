@@ -1,19 +1,16 @@
 import type { PublicSession } from '../types';
-import { ArrayViz } from './ArrayViz';
 
 interface Props {
   session: PublicSession;
-  vizStep: number;
-  onVizStep: (n: number) => void;
   compact?: boolean;
 }
 
-export function ProblemPanel({ session, vizStep, onVizStep, compact }: Props) {
-  const { practice, solution, solutionRevealed } = session;
+export function ProblemPanel({ session, compact }: Props) {
+  const { practice } = session;
 
   return (
     <aside
-      className={`surface flex h-full flex-col gap-5 rounded-2xl p-5 ${compact ? 'md:p-5' : 'md:p-6'}`}
+      className={`surface flex h-full flex-col gap-4 rounded-2xl p-5 ${compact ? 'md:p-5' : 'md:p-6'}`}
     >
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-coral">Concept</p>
@@ -41,31 +38,12 @@ export function ProblemPanel({ session, vizStep, onVizStep, compact }: Props) {
 
       <div>
         <h3 className="text-sm font-semibold">Practice problem</h3>
-        <p className="mt-1 text-sm text-muted">Target {practice.target} in the array below.</p>
-        <div className="mt-4">
-          <ArrayViz
-            array={practice.array}
-            target={practice.target}
-            solution={solutionRevealed ? solution : null}
-            stepIndex={vizStep}
-          />
-        </div>
-        {solutionRevealed && solution && solution.iterations.length > 0 ? (
-          <div className="mt-3 flex items-center gap-2">
-            <label htmlFor="viz-step" className="text-xs text-muted">
-              Replay step
-            </label>
-            <input
-              id="viz-step"
-              type="range"
-              min={0}
-              max={Math.max(0, solution.iterations.length - 1)}
-              value={vizStep}
-              onChange={(e) => onVizStep(Number(e.target.value))}
-              className="flex-1 accent-coral"
-            />
-          </div>
-        ) : null}
+        <p className="mt-1 text-sm text-muted">
+          Target <span className="font-semibold text-ink">{practice.target}</span>
+        </p>
+        <p className="mt-2 break-all font-mono text-xs leading-relaxed text-muted">
+          [{practice.array.join(', ')}]
+        </p>
       </div>
     </aside>
   );

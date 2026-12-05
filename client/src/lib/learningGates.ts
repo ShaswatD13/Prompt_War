@@ -10,6 +10,7 @@ export const JOURNEY_STEPS: Array<{ id: JourneyStep; label: string }> = [
   { id: 'practice', label: 'Practice' },
 ];
 
+/** Official/attested server solution for Visual (after reveal or completed run). */
 export function visualTutorUnlocked(solutionRevealed: boolean, runCompleted: boolean): boolean {
   return solutionRevealed || runCompleted;
 }
@@ -19,7 +20,10 @@ export function practiceArenaUnlocked(_runCompleted?: boolean): boolean {
   return true;
 }
 
-/** Locked Visual Tutor must not drive ArrayViz with a reference solution. */
+/**
+ * Prefer attested server solution when unlocked; otherwise Visual Tutor uses a
+ * client-side walkthrough so the animation is always interactive.
+ */
 export function visualTutorSolutionProp(
   unlocked: boolean,
   solution: unknown,
@@ -33,6 +37,8 @@ export interface JourneyContext {
   solutionRevealed: boolean;
   /** Client-local: learner finished Confirm phase correctly */
   confirmPassed?: boolean;
+  /** Active center tab in the tutor workspace */
+  workspaceTab?: 'canvas' | 'visual' | 'code';
 }
 
 /** Which journey step is currently active for the rail highlight. */
@@ -45,27 +51,22 @@ export function journeyStep(ctx: JourneyContext): JourneyStep {
     if (ctx.runCompleted) {
       return ctx.confirmPassed ? 'practice' : 'confirm';
     }
-    if (ctx.solutionRevealed) return 'visual';
+    if (ctx.workspaceTab === 'visual' || ctx.solutionRevealed) return 'visual';
     return 'tutor';
   }
   return 'understand';
 }
 
-/** Steps the learner may jump to. Confirm/Practice are always reachable as a shortcut. */
+/** Steps the learner may jump to. Visual/Confirm/Practice are always reachable as shortcuts. */
 export function journeyStepReachable(
   step: JourneyStep,
-  ctx: JourneyContext,
+  _ctx: JourneyContext,
 ): boolean {
-  const visualOk = visualTutorUnlocked(ctx.solutionRevealed, ctx.runCompleted);
   switch (step) {
     case 'understand':
-      return true;
     case 'tutor':
-      return true;
     case 'visual':
-      return visualOk;
     case 'confirm':
-      return true;
     case 'practice':
       return true;
     default:

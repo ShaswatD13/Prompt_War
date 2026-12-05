@@ -92,7 +92,7 @@ export function ArrayViz({ array, target, solution, stepIndex }: Props) {
         Target <span className="font-medium text-ink">{target}</span>
         {step
           ? ` · Step ${step.iteration}: low=${step.low}, high=${step.high}, mid=${step.mid}`
-          : ' · Full array visible; solution steps appear only after reveal.'}
+          : ' · Full array visible.'}
       </p>
     </div>
   );

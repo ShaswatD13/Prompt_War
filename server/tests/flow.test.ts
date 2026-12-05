@@ -374,20 +374,16 @@ describe('post-session learning gates (contracts)', () => {
   type JourneyStep = 'understand' | 'tutor' | 'visual' | 'confirm' | 'practice';
   function journeyStepReachable(
     step: JourneyStep,
-    ctx: {
+    _ctx: {
       runCompleted: boolean;
       solutionRevealed: boolean;
       confirmPassed?: boolean;
     },
   ) {
-    const postRun = ctx.runCompleted;
-    const visualOk = visualTutorUnlocked(ctx.solutionRevealed, ctx.runCompleted);
     switch (step) {
       case 'understand':
       case 'tutor':
-        return true;
       case 'visual':
-        return visualOk;
       case 'confirm':
       case 'practice':
         return true;
@@ -396,11 +392,17 @@ describe('post-session learning gates (contracts)', () => {
     }
   }
 
-  it('Visual Tutor reference unlock requires reveal or completion', async () => {
+  it('Visual Tutor attested reference unlock requires reveal or completion; journey Visual is always reachable', async () => {
     const s = startSession();
     expect(visualTutorUnlocked(s.solutionRevealed, s.runCompleted)).toBe(false);
     expect(visualTutorSolutionProp(false, { iterations: [1] })).toBeNull();
     expect(s.solution).toBeNull();
+    expect(
+      journeyStepReachable('visual', {
+        runCompleted: s.runCompleted,
+        solutionRevealed: s.solutionRevealed,
+      }),
+    ).toBe(true);
 
     const revealed = await handleReveal(s.sessionId);
     expect(visualTutorUnlocked(revealed.solutionRevealed, revealed.runCompleted)).toBe(true);
@@ -425,12 +427,12 @@ describe('post-session learning gates (contracts)', () => {
     expect(afterPref.turnCount).toBe(done.turnCount);
   });
 
-  it('journey Confirm/Practice are always reachable as shortcuts; Visual still gated', () => {
+  it('journey Visual/Confirm/Practice are always reachable as shortcuts', () => {
     const mid = { runCompleted: false, solutionRevealed: false, confirmPassed: false };
     expect(journeyStepReachable('confirm', mid)).toBe(true);
     expect(journeyStepReachable('practice', mid)).toBe(true);
     expect(journeyStepReachable('tutor', mid)).toBe(true);
-    expect(journeyStepReachable('visual', mid)).toBe(false);
+    expect(journeyStepReachable('visual', mid)).toBe(true);
 
     const done = { runCompleted: true, solutionRevealed: true, confirmPassed: false };
     expect(journeyStepReachable('visual', done)).toBe(true);
