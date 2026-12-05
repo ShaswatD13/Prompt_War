@@ -1,6 +1,6 @@
-import { Activity, BookOpen, Brain, Home, LineChart } from 'lucide-react';
+import { Activity, BookOpen, Brain, Code2, Dumbbell, Home, LineChart } from 'lucide-react';
 
-export type NavKey = 'home' | 'learning' | 'tutor' | 'insights';
+export type NavKey = 'home' | 'learning' | 'tutor' | 'insights' | 'arena' | 'codelab';
 
 interface Props {
   active: NavKey;
@@ -11,13 +11,16 @@ interface Props {
   aiConfigured?: boolean | null;
   aiReady?: boolean | null;
   showStart?: boolean;
+  showArena?: boolean;
 }
 
 const links: Array<{ key: NavKey; label: string; icon: typeof Home }> = [
   { key: 'home', label: 'Home', icon: Home },
   { key: 'learning', label: 'My Learning', icon: BookOpen },
   { key: 'tutor', label: 'AI Tutor', icon: Brain },
+  { key: 'codelab', label: 'CodeLab', icon: Code2 },
   { key: 'insights', label: 'Learning Insights', icon: LineChart },
+  { key: 'arena', label: 'Practice Arena', icon: Dumbbell },
 ];
 
 export function AppHeader({
@@ -29,8 +32,10 @@ export function AppHeader({
   aiConfigured,
   aiReady,
   showStart = true,
+  showArena = true,
 }: Props) {
   const live = aiReady ?? aiConfigured;
+  const navLinks = links.filter((l) => l.key !== 'arena' || showArena);
 
   return (
     <header className="sticky top-0 z-20 border-b border-line/80 bg-canvas/85 backdrop-blur-md">
@@ -52,7 +57,7 @@ export function AppHeader({
         </button>
 
         <nav className="flex flex-wrap items-center gap-1" aria-label="Primary">
-          {links.map(({ key, label, icon: Icon }) => {
+          {navLinks.map(({ key, label, icon: Icon }) => {
             const isActive = active === key;
             return (
               <button

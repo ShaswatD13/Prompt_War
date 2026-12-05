@@ -2,9 +2,11 @@ import { Router } from 'express';
 import {
   handleMessage,
   handleReveal,
+  isTutorLanguage,
   listPractices,
   newRun,
   readSession,
+  setSessionLanguage,
   startSession,
 } from '../services/tutorOrchestrator.js';
 import { isAiConfigured } from '../services/aiService.js';
@@ -89,6 +91,20 @@ router.post('/session/:id/new-run', (req, res) => {
   const practiceId = isPracticeId(raw) ? raw : undefined;
   const session = newRun(req.params.id, practiceId);
   return res.status(201).json(session);
+});
+
+router.patch('/session/:id/preferences', (req, res) => {
+  try {
+    const language = req.body?.language;
+    if (!isTutorLanguage(language)) {
+      return res.status(400).json({ error: 'language must be en | hi | hinglish' });
+    }
+    const session = setSessionLanguage(req.params.id, language);
+    return res.json(session);
+  } catch (err) {
+    const e = err as Error & { status?: number };
+    return res.status(e.status || 500).json({ error: e.message || 'Internal error' });
+  }
 });
 
 export default router;

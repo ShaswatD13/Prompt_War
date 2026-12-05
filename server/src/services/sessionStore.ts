@@ -1,14 +1,18 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { PracticeId, SessionState } from '../types/index.js';
+import type { PracticeId, SessionState, TutorLanguage } from '../types/index.js';
 import { getPracticeDef } from '../data/practiceProblems.js';
 
 const sessions = new Map<string, SessionState>();
 
-export function createSession(practiceId: PracticeId = 'primary'): SessionState {
+export function createSession(
+  practiceId: PracticeId = 'primary',
+  language: TutorLanguage = 'en',
+): SessionState {
   const def = getPracticeDef(practiceId);
   const session: SessionState = {
     sessionId: uuidv4(),
     practiceId,
+    language,
     turnCount: 0,
     hintCount: 0,
     clarificationUsed: false,

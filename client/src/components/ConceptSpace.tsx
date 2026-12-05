@@ -1,17 +1,24 @@
 import type { ReactNode } from 'react';
 import { ArrowRight, Binary } from 'lucide-react';
 import { AppHeader, type NavKey } from './AppHeader';
+import { LearningPath } from './LearningPath';
 import { useInView } from '../hooks/useInView';
 import type { PracticeId, PracticeInfo, PracticeListItem } from '../types';
+import type { JourneyStep } from '../lib/learningGates';
 
 interface Props {
   onStart: (practiceId?: PracticeId) => void;
   onNavigate: (key: NavKey) => void;
+  onJourneySelect?: (step: JourneyStep) => void;
   loading: boolean;
   aiConfigured: boolean | null;
   aiReady: boolean | null;
   practice: PracticeInfo | null;
   practices: PracticeListItem[];
+  sessionStarted?: boolean;
+  runCompleted?: boolean;
+  solutionRevealed?: boolean;
+  confirmPassed?: boolean;
 }
 
 function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -26,11 +33,16 @@ function Reveal({ children, className = '' }: { children: ReactNode; className?:
 export function ConceptSpace({
   onStart,
   onNavigate,
+  onJourneySelect,
   loading,
   aiConfigured,
   aiReady,
   practice,
   practices,
+  sessionStarted = false,
+  runCompleted = false,
+  solutionRevealed = false,
+  confirmPassed = false,
 }: Props) {
   const primary = practices.find((p) => p.id === 'primary') ?? practices[0];
   const variants = practices.filter((p) => p.id !== 'primary');
@@ -41,10 +53,11 @@ export function ConceptSpace({
         active="learning"
         onNavigate={onNavigate}
         onStart={() => onStart('primary')}
-        startLabel="Start practice"
+        startLabel="Start AI Tutor"
         startDisabled={loading}
         aiConfigured={aiConfigured}
         aiReady={aiReady}
+        showArena
       />
 
       <main className="relative mx-auto max-w-5xl px-4 py-10 md:px-6 md:py-14">
@@ -59,13 +72,27 @@ export function ConceptSpace({
         />
 
         <Reveal>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-coral">Concept Space</p>
+          <LearningPath
+            ctx={{
+              screen: 'concept',
+              runCompleted,
+              solutionRevealed,
+              confirmPassed,
+            }}
+            onSelect={onJourneySelect}
+          />
+        </Reveal>
+
+        <Reveal className="mt-8">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-coral">
+            Step 1 — Understand the problem
+          </p>
           <h1 className="font-display mt-2 text-3xl font-semibold tracking-tight md:text-4xl">
             My Learning
           </h1>
           <p className="mt-2 max-w-2xl text-muted">
-            One Concept Card — Binary Search — with multiple practice instances (including edge cases
-            from the card). Not extra DSA topics.
+            Study the Binary Search Concept Card first. Next you&apos;ll work with the AI Tutor,
+            then confirm key concepts and practice drills — same card, no extra DSA topics.
           </p>
         </Reveal>
 
@@ -86,15 +113,27 @@ export function ConceptSpace({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => onStart('primary')}
-                disabled={loading}
-              >
-                {loading ? 'Starting…' : 'Start primary practice'}
-                <ArrowRight className="h-4 w-4" aria-hidden />
-              </button>
+              <div className="flex flex-col items-stretch gap-2 sm:items-end">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => onStart('primary')}
+                  disabled={loading}
+                >
+                  {loading ? 'Starting…' : sessionStarted ? 'Resume AI Tutor' : 'Start AI Tutor'}
+                  <ArrowRight className="h-4 w-4" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => onJourneySelect?.('practice')}
+                >
+                  Jump to Practice Arena
+                </button>
+                <p className="max-w-xs text-right text-xs text-muted">
+                  Or start the tutor first — Practice is always available as a shortcut.
+                </p>
+              </div>
             </div>
 
             <div className="mt-8 grid gap-6 md:grid-cols-2">

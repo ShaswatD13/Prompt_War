@@ -283,6 +283,13 @@ body {
   will-change: transform;
 }
 
+/* Visual Tutor control cluster */
+.visual-tutor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .thinking-dot {
   width: 0.4rem;
   height: 0.4rem;

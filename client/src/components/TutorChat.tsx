@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { Eye, Send } from 'lucide-react';
-import type { PublicSession } from '../types';
+import type { PublicSession, TutorLanguage } from '../types';
+import { chromeFor, LANGUAGE_OPTIONS } from '../i18n/chrome';
 
 interface Props {
   session: PublicSession;
@@ -9,13 +10,24 @@ interface Props {
   onDraft: (v: string) => void;
   onSubmit: () => void;
   onReveal: () => void;
+  onLanguage: (lang: TutorLanguage) => void;
   busy: boolean;
   error: string | null;
 }
 
-export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, error }: Props) {
+export function TutorChat({
+  session,
+  draft,
+  onDraft,
+  onSubmit,
+  onReveal,
+  onLanguage,
+  busy,
+  error,
+}: Props) {
   const endRef = useRef<HTMLDivElement>(null);
   const [waitMs, setWaitMs] = useState(0);
+  const chrome = chromeFor(session.language || 'en');
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -83,6 +95,32 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
         </div>
       </header>
 
+      <div
+        className="mb-3 flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label={chrome.languageLabel}
+      >
+        <span className="text-xs text-muted">{chrome.languageLabel}</span>
+        <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
+          {LANGUAGE_OPTIONS.map((opt) => {
+            const active = (session.language || 'en') === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={busy}
+                onClick={() => onLanguage(opt.id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  active ? 'bg-coral/15 text-coral' : 'text-muted hover:text-ink'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="flex-1 space-y-3 overflow-y-auto pr-1" role="log" aria-live="polite">
         {session.conversation.map((m, i) => (
           <div
@@ -134,7 +172,7 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
           onKeyDown={onKeyDown}
           disabled={busy || session.runCompleted}
           rows={4}
-          placeholder="Explain your reasoning..."
+          placeholder={chrome.placeholder}
           className="w-full resize-y rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink placeholder:text-muted/80 transition-[border-color,box-shadow] duration-200 focus:border-blue focus:shadow-[0_0_0_3px_rgba(57,73,216,0.15)] focus:outline-none disabled:opacity-50"
         />
         <div className="flex flex-wrap gap-2">
@@ -144,7 +182,7 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
             className="btn-primary text-sm"
           >
             <Send className="h-4 w-4" aria-hidden />
-            Submit
+            {chrome.submit}
           </button>
           <button
             type="button"
@@ -153,10 +191,10 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
             className="btn-secondary text-sm"
           >
             <Eye className="h-4 w-4" aria-hidden />
-            Show Solution
+            {chrome.showSolution}
           </button>
         </div>
-        <p className="text-xs text-muted">Enter to submit · Shift+Enter for a new line</p>
+        <p className="text-xs text-muted">{chrome.enterHint}</p>
       </form>
     </section>
   );

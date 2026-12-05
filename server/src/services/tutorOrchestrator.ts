@@ -1,4 +1,9 @@
-import type { PracticeId, PublicSession, SessionState } from '../types/index.js';
+import type {
+  PracticeId,
+  PublicSession,
+  SessionState,
+  TutorLanguage,
+} from '../types/index.js';
 import { publicPracticeFor } from '../data/conceptCard.js';
 import { isPracticeId, listPublicPractices } from '../data/practiceProblems.js';
 import { classifyInput } from './classifier.js';
@@ -23,6 +28,10 @@ import {
 } from './sessionStore.js';
 import { hintLeaksAnswer } from './outputGuard.js';
 
+export function isTutorLanguage(value: unknown): value is TutorLanguage {
+  return value === 'en' || value === 'hi' || value === 'hinglish';
+}
+
 export function toPublic(session: SessionState): PublicSession {
   return {
     sessionId: session.sessionId,
@@ -31,6 +40,7 @@ export function toPublic(session: SessionState): PublicSession {
     clarificationUsed: session.clarificationUsed,
     runCompleted: session.runCompleted,
     solutionRevealed: session.solutionRevealed,
+    language: session.language || 'en',
     conversation: session.conversation,
     report: session.report,
     solution: session.solutionRevealed ? session.solution : null,
@@ -61,9 +71,23 @@ export function newRun(sessionId: string, practiceId?: PracticeId): PublicSessio
     practiceId && isPracticeId(practiceId)
       ? practiceId
       : existing?.practiceId || 'primary';
-  const next = createSession(nextId);
+  const lang = existing?.language || 'en';
+  const next = createSession(nextId, lang);
   if (existing) replaceSession(sessionId, next);
   return toPublic(next);
+}
+
+/** Update language only — never consumes turns/hints/clarify. */
+export function setSessionLanguage(
+  sessionId: string,
+  language: TutorLanguage,
+): PublicSession {
+  const session = getSession(sessionId);
+  if (!session) throw Object.assign(new Error('Session not found'), { status: 404 });
+  if (session.locked) throw Object.assign(new Error('Request in progress'), { status: 409 });
+  session.language = language;
+  pushEvent(session, 'language_updated', 'Tutor language preference changed', language);
+  return toPublic(session);
 }
 
 export async function handleReveal(sessionId: string): Promise<PublicSession> {
@@ -175,6 +199,7 @@ export async function handleMessage(
         if (session.hintCount === 1 && !session.clarificationUsed) allowed.push('hint_2');
         allowed.push('redirect', 'summary');
 
+        const lang = session.language || 'en';
         ai = await assessWithGemini({
           learnerMessage: message,
           turnCount: session.turnCount,
@@ -182,6 +207,7 @@ export async function handleMessage(
           clarificationUsed: session.clarificationUsed,
           allowed,
           practiceId,
+          language: lang,
           conversationSummary: session.conversation
             .slice(-6)
             .map((m) => `${m.role}: ${m.content}`)
@@ -200,6 +226,7 @@ export async function handleMessage(
               clarificationUsed: session.clarificationUsed,
               allowed,
               practiceId,
+              language: lang,
               conversationSummary: session.conversation
                 .slice(-6)
                 .map((m) => `${m.role}: ${m.content}`)

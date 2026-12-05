@@ -97,9 +97,12 @@ export interface PublicSolution {
 
 export type PracticeId = 'primary' | 'absent_target' | 'empty' | 'single';
 
+export type TutorLanguage = 'en' | 'hi' | 'hinglish';
+
 export interface SessionState {
   sessionId: string;
   practiceId: PracticeId;
+  language: TutorLanguage;
   turnCount: number;
   hintCount: number;
   clarificationUsed: boolean;
@@ -142,6 +145,7 @@ export interface PublicSession {
   clarificationUsed: boolean;
   runCompleted: boolean;
   solutionRevealed: boolean;
+  language: TutorLanguage;
   conversation: ChatMessage[];
   report: LearningReport | null;
   solution: PublicSolution | null;

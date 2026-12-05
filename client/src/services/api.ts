@@ -1,4 +1,11 @@
-import type { HealthResponse, PracticeId, PracticeListItem, PracticeInfo, PublicSession } from '../types';
+import type {
+  HealthResponse,
+  PracticeId,
+  PracticeListItem,
+  PracticeInfo,
+  PublicSession,
+  TutorLanguage,
+} from '../types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -46,5 +53,12 @@ export function startNewRun(id: string, practiceId?: PracticeId) {
   return request<PublicSession>(`/api/session/${id}/new-run`, {
     method: 'POST',
     body: JSON.stringify(practiceId ? { practiceId } : {}),
+  });
+}
+
+export function updatePreferences(id: string, language: TutorLanguage) {
+  return request<PublicSession>(`/api/session/${id}/preferences`, {
+    method: 'PATCH',
+    body: JSON.stringify({ language }),
   });
 }

@@ -1,8 +1,22 @@
 import { conceptFor } from '../data/conceptCard.js';
 import { gradingNotesFor } from '../data/referenceAnswer.js';
 import { getReference, type PracticeId } from '../data/practiceProblems.js';
+import type { TutorLanguage } from '../types/index.js';
 
-export function buildSystemPrompt(practiceId: PracticeId = 'primary'): string {
+function languageInstruction(language: TutorLanguage = 'en'): string {
+  if (language === 'hi') {
+    return 'Write the tutor "message" field in clear Hindi (Devanagari). Keep identifiers low/high/mid/index/array and all numbers in Latin/math form.';
+  }
+  if (language === 'hinglish') {
+    return 'Write the tutor "message" field in natural Hinglish (Hindi+English mix). Keep identifiers low/high/mid/index/array and all numbers in Latin/math form.';
+  }
+  return 'Write the tutor "message" field in clear English.';
+}
+
+export function buildSystemPrompt(
+  practiceId: PracticeId = 'primary',
+  language: TutorLanguage = 'en',
+): string {
   const concept = conceptFor(practiceId);
   const ref = getReference(practiceId);
   const leakBan = ref.success
@@ -22,6 +36,9 @@ Formula: ${concept.formula}
 Complexity: time ${concept.complexity.time}, space ${concept.complexity.space}
 Practice array: [${concept.array.join(', ')}]
 Target: ${concept.target}
+
+LANGUAGE: ${languageInstruction(language)}
+Assessment criteria are identical regardless of language.
 
 RULES:
 1. Use only the Concept Card. Do not invent other DSA topics.
@@ -47,8 +64,10 @@ export function buildUserPayload(params: {
   allowed: string[];
   conversationSummary: string;
   practiceId?: PracticeId;
+  language?: TutorLanguage;
 }): string {
   const practiceId = params.practiceId || 'primary';
+  const language = params.language || 'en';
   return JSON.stringify(
     {
       task: 'Assess the learner message for Binary Search practice and draft a natural, adaptive tutor reply.',
@@ -59,6 +78,7 @@ export function buildUserPayload(params: {
         clarification_used: params.clarificationUsed,
         allowed_actions: params.allowed,
         practice_id: practiceId,
+        language,
       },
       recent_conversation: params.conversationSummary,
       output_schema: {

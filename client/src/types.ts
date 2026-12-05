@@ -5,6 +5,8 @@ export type UnderstandingLabel =
 
 export type PracticeId = 'primary' | 'absent_target' | 'empty' | 'single';
 
+export type TutorLanguage = 'en' | 'hi' | 'hinglish';
+
 export interface EvidenceItem {
   criterion: string;
   status: 'demonstrated' | 'not_yet_demonstrated';
@@ -46,24 +48,24 @@ export interface PublicSolution {
     value: number;
     decision: string;
   }>;
-  finalIndex: number;
+  finalIndex: number | null;
   midsInspected: number;
-  target: number;
   success: boolean;
+  target: number;
 }
 
 export interface PracticeInfo {
+  practiceId: PracticeId;
+  label: string;
+  topic: string;
+  objective: string;
   array: number[];
   target: number;
   prompt: string;
-  topic: string;
-  objective: string;
   notes: string[];
   formula: string;
   complexity: { time: string; space: string };
-  practiceId: PracticeId;
-  label: string;
-  description: string;
+  steps?: string[];
 }
 
 export interface PracticeListItem {
@@ -81,6 +83,7 @@ export interface PublicSession {
   clarificationUsed: boolean;
   runCompleted: boolean;
   solutionRevealed: boolean;
+  language: TutorLanguage;
   conversation: ChatMessage[];
   report: LearningReport | null;
   solution: PublicSolution | null;
@@ -92,6 +95,7 @@ export interface PublicSession {
 
 export interface HealthResponse {
   ok: boolean;
+  service: string;
   aiConfigured: boolean;
   aiReady?: boolean;
   provider?: {
@@ -100,4 +104,77 @@ export interface HealthResponse {
     lastCode: string | null;
     lastCheckedAt: string | null;
   };
+  timestamp: string;
+}
+
+/* ——— CodeLab ——— */
+
+export type CodeLabLang = 'python' | 'java' | 'cpp';
+
+export type CodeLabVerdict =
+  | 'Accepted'
+  | 'Wrong Answer'
+  | 'Compilation Error'
+  | 'Runtime Error'
+  | 'Time Limit Exceeded'
+  | 'Execution Unavailable';
+
+export interface CodeLabSampleTest {
+  id: string;
+  arr: number[];
+  target: number;
+  expected: number;
+}
+
+export interface CodeLabProblem {
+  id: string;
+  title: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  learningObjective: string;
+  statement: string;
+  inputSpec: string;
+  outputSpec: string;
+  constraints: string[];
+  examples: Array<{ input: string; output: string; explanation?: string }>;
+  hints: string[];
+  functionName: string;
+  starters: Record<CodeLabLang, string>;
+  sampleTests: CodeLabSampleTest[];
+}
+
+export interface CodeLabCaseResult {
+  id: string;
+  hidden: boolean;
+  passed: boolean;
+  arr?: number[];
+  target?: number;
+  expected?: number;
+  got?: string | null;
+  stderr?: string;
+  status: CodeLabVerdict;
+}
+
+export interface CodeLabRunResult {
+  verdict: CodeLabVerdict;
+  passed: number;
+  total: number;
+  cases: CodeLabCaseResult[];
+  compileStderr?: string;
+  engineDetail?: string;
+}
+
+export interface CodeLabExecutionHealth {
+  available: boolean;
+  engine: string;
+  languages: string[];
+  detail?: string;
+  note?: string;
+}
+
+export interface CodeCoachReply {
+  message: string;
+  hintLevel: 'nudge' | 'guide' | 'solution';
+  focus: string;
+  source?: 'gemini' | 'fallback';
+  providerError?: string;
 }

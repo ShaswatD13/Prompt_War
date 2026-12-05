@@ -3,6 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import sessionRoutes from './routes/session.js';
+import codeLabRoutes from './routes/codeLab.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -23,9 +24,10 @@ export function createApp() {
       credentials: true,
     }),
   );
-  app.use(express.json({ limit: '32kb' }));
+  app.use(express.json({ limit: '48kb' }));
 
   app.use('/api', sessionRoutes);
+  app.use('/api', codeLabRoutes);
 
   // Production: serve Vite build
   const clientDist = path.resolve(__dirname, '../../client/dist');

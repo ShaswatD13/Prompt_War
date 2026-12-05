@@ -1,6 +1,11 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { z } from 'zod';
-import type { AiAssessment, MisconceptionTag, PracticeId } from '../types/index.js';
+import type {
+  AiAssessment,
+  MisconceptionTag,
+  PracticeId,
+  TutorLanguage,
+} from '../types/index.js';
 import { buildSystemPrompt, buildUserPayload } from '../prompts/tutorSystem.js';
 import { SAFE_CLARIFY, SAFE_REDIRECT, safeHint1, safeHint2 } from './outputGuard.js';
 import { noteMissingKey, noteProviderError, noteProviderOk } from './providerHealth.js';
@@ -113,6 +118,7 @@ export async function assessWithGemini(params: {
   allowed: string[];
   conversationSummary: string;
   practiceId?: PracticeId;
+  language?: TutorLanguage;
   repairInstruction?: string;
 }): Promise<AiAssessment> {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -133,8 +139,9 @@ export async function assessWithGemini(params: {
   });
 
   const practiceId = params.practiceId || 'primary';
-  const system = buildSystemPrompt(practiceId);
-  const user = buildUserPayload({ ...params, practiceId });
+  const language = params.language || 'en';
+  const system = buildSystemPrompt(practiceId, language);
+  const user = buildUserPayload({ ...params, practiceId, language });
   const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS || 60000);
 
   const runOnce = async (extra?: string) => {
@@ -200,6 +207,71 @@ export async function assessWithGemini(params: {
   const msg = lastErr?.message || 'Gemini failed';
   noteProviderError('unavailable', msg);
   throw new AiProviderError(msg.slice(0, 300), 'unavailable');
+}
+
+const CoachSchema = z.object({
+  message: z.string().min(1).max(4000),
+  hintLevel: z.enum(['nudge', 'guide', 'solution']).default('nudge'),
+  focus: z.string().max(200).default('binary_search'),
+});
+
+export type CodeCoachReply = z.infer<typeof CoachSchema>;
+
+/** CodeLab coach — separate from Socratic assessWithGemini / 3-2-1 limits. */
+export async function coachWithGemini(params: {
+  system: string;
+  user: string;
+}): Promise<CodeCoachReply> {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) {
+    noteMissingKey();
+    throw new AiProviderError('GEMINI_API_KEY is not configured', 'missing_key');
+  }
+
+  const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const genAI = new GoogleGenerativeAI(key);
+  const model = genAI.getGenerativeModel({
+    model: modelName,
+    generationConfig: {
+      temperature: 0.4,
+      maxOutputTokens: 900,
+      responseMimeType: 'application/json',
+    },
+  });
+  const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS || 60000);
+
+  try {
+    const result = await withTimeout(
+      model.generateContent([{ text: params.system }, { text: params.user }]),
+      timeoutMs,
+    );
+    const parsed = extractJson(result.response.text());
+    noteProviderOk();
+    return CoachSchema.parse(parsed);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const code = classifyError(msg);
+    noteProviderError(code, msg);
+    throw new AiProviderError(msg.slice(0, 300), code);
+  }
+}
+
+export function fallbackCodeCoach(params: {
+  lastResultVerdict?: string;
+}): CodeCoachReply {
+  if (!params.lastResultVerdict || params.lastResultVerdict === 'Execution Unavailable') {
+    return {
+      message:
+        'Coach unavailable or no attested run yet. Click Run Code or Submit first, then ask again with the real error output.',
+      hintLevel: 'nudge',
+      focus: 'need_execution',
+    };
+  }
+  return {
+    message: `Coach fallback (not live AI): your last attested verdict was "${params.lastResultVerdict}". Check mid = (low+high)//2 and use low=mid+1 / high=mid-1 — never low=mid or high=mid when discarding mid.`,
+    hintLevel: 'guide',
+    focus: 'boundary_update',
+  };
 }
 
 /** Clearly labelled rule-based fallback — never claim as generative AI. */

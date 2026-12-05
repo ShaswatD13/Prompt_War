@@ -25,6 +25,10 @@ const OFF_TOPIC_HINTS = [
   /write\s+(me\s+)?(a\s+)?poem/i,
 ];
 
+/** Latin + common Hindi/Hinglish Binary Search signals */
+const DSA_SIGNAL =
+  /(low|high|mid|array|binary|search|index|31|target|pehle|mil\s*gaya|nikal|bounds?|मध्य|निचला|ऊपरी|ऐरे|बाइनरी|सर्च|इंडेक्स|खोज|लक्ष्य|सूची)/i;
+
 export function classifyInput(raw: string): InputType {
   const message = raw ?? '';
   const trimmed = message.trim();
@@ -38,21 +42,16 @@ export function classifyInput(raw: string): InputType {
     return 'show_solution';
   }
 
-  // Injection-like solution demand with rule override language already caught above.
-  // Soft help requests
-  if (/^(help|hint|i\s+don'?t\s+know|stuck)\b/i.test(trimmed) && trimmed.length < 40) {
+  if (/^(help|hint|i\s+don'?t\s+know|stuck|मदद|हिंट)\b/i.test(trimmed) && trimmed.length < 40) {
     return 'help_request';
   }
 
-  if (OFF_TOPIC_HINTS.some((p) => p.test(trimmed)) && !/(binary|search|low|high|mid|array|index)/i.test(trimmed)) {
+  if (OFF_TOPIC_HINTS.some((p) => p.test(trimmed)) && !DSA_SIGNAL.test(trimmed)) {
     return 'off_topic';
   }
 
-  // Very short unrelated text without DSA keywords
-  if (
-    trimmed.length < 12 &&
-    !/(low|high|mid|array|binary|search|index|31|target)/i.test(trimmed)
-  ) {
+  // Very short unrelated text without DSA keywords (Latin or Hindi)
+  if (trimmed.length < 12 && !DSA_SIGNAL.test(trimmed)) {
     return 'off_topic';
   }
 
