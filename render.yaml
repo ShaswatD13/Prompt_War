@@ -7,7 +7,8 @@ services:
     name: mindmate-ai
     runtime: node
     plan: free
-    buildCommand: npm install --prefix server && npm install --prefix client && npm run build --prefix client && npm run build --prefix server
+    # --include=dev: Vite/TypeScript live in client/server devDependencies; Render sets NODE_ENV=production and would skip them otherwise.
+    buildCommand: npm install --prefix server --include=dev && npm install --prefix client --include=dev && npm run build --prefix client && npm run build --prefix server
     startCommand: npm start --prefix server
     healthCheckPath: /api/health
     envVars:
