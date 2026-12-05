@@ -8,11 +8,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp() {
   const app = express();
-  const origin = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+  const origin = process.env.CLIENT_ORIGIN || 'http://localhost:5180';
+  const allowedOrigins = [
+    origin,
+    'http://localhost:5180',
+    'http://127.0.0.1:5180',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+  ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
 
   app.use(
     cors({
-      origin: [origin, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+      origin: allowedOrigins,
       credentials: true,
     }),
   );

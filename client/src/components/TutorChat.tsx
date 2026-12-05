@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { Eye, Send } from 'lucide-react';
 import type { PublicSession } from '../types';
@@ -15,10 +15,28 @@ interface Props {
 
 export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, error }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
+  const [waitMs, setWaitMs] = useState(0);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [session.conversation.length, busy]);
+
+  useEffect(() => {
+    if (!busy) {
+      setWaitMs(0);
+      return;
+    }
+    const started = Date.now();
+    const id = window.setInterval(() => setWaitMs(Date.now() - started), 500);
+    return () => window.clearInterval(id);
+  }, [busy]);
+
+  const thinkingCopy =
+    waitMs >= 20000
+      ? 'Still waiting on Gemini — large prompts can take up to ~45s…'
+      : waitMs >= 8000
+        ? 'Still waiting on Gemini…'
+        : 'Tutor is thinking…';
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -90,7 +108,7 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
             <span className="thinking-dot" />
             <span className="thinking-dot" />
             <span className="thinking-dot" />
-            <span className="ml-1">Tutor is thinking…</span>
+            <span className="ml-1">{thinkingCopy}</span>
           </div>
         ) : null}
         <div ref={endRef} />

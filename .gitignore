@@ -43,3 +43,6 @@ coverage/
 .cache/
 tmp/
 temp/
+
+# Problem statement / large binaries (keep local only)
+*.pdf

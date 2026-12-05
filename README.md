@@ -2,6 +2,9 @@
 
 **Tagline:** Think deeper. Learn smarter.
 
+**GitHub:** https://github.com/ShaswatD13/Prompt_War  
+**Public app URL:** _Pending Render deploy verification — see Deployment below. Do not treat this as live until `/api/health` and a Gemini tutor turn are confirmed on the public host._
+
 MindMate AI is a Socratic learning companion for the PromptWars challenge *The AI Learning Companion — Teach, Don't Tell*. It guides learners through Binary Search practice instances with progressive hints, application-enforced turn limits, hybrid AI + deterministic verification, and an evidence-based learning report.
 
 > Don't tell learners what to think. Help them discover how to think.
@@ -84,14 +87,10 @@ npm install --prefix client
 # Recommended: aligned ports (API :3010, Vite :5180)
 npm run dev
 
-# Or separately
-npm run dev --prefix server   # PORT from .env (default 3010)
-npm run dev --prefix client   # proxies /api → :3010
-
 # Tests
 npm test --prefix server
 
-# Production build + serve
+# Production build + serve (same process as Render)
 npm run build --prefix client
 npm run build --prefix server
 npm start --prefix server
@@ -101,11 +100,11 @@ npm start --prefix server
 
 See [`.env.example`](.env.example):
 
-- `PORT` — default `3010`
-- `GEMINI_API_KEY` — server only; never expose to the browser
-- `GEMINI_MODEL` — default `gemini-flash-latest` (override if needed)
-- `GEMINI_TIMEOUT_MS` — default `45000`
-- `CLIENT_ORIGIN` — CORS origin for local Vite (`http://localhost:5180`)
+- `PORT` — default `3010` locally; Render sets `PORT` automatically (blueprint uses `10000`)
+- `GEMINI_API_KEY` — **server only**; never expose to the browser or commit
+- `GEMINI_MODEL` — default `gemini-flash-latest`
+- `GEMINI_TIMEOUT_MS` — default `60000` (tutor prompts can be slow on free tier)
+- `CLIENT_ORIGIN` — CORS origin (`http://localhost:5180` locally; your Render URL in production)
 
 ## API
 
@@ -121,24 +120,28 @@ See [`.env.example`](.env.example):
 
 Reference answer is omitted from responses until `solutionRevealed`.
 
-### Prompt structure (Gemini)
+### Gemini integration & prompt architecture
 
 1. **System** — Concept Card for the selected practice instance, Socratic rules, leak bans derived from the reference mid sequence.
 2. **User JSON** — untrusted learner message, turn/hint counters, allowed actions, grading notes, conversation slice.
 3. **Output** — strict JSON assessment (`correctness`, `misconception_tag`, `message`, `evidence`, `confidence`).
 4. **Post-process** — deterministic verifier wins on correctness; output guard; optional one regeneration if a draft leaks.
+5. **Health semantics** — `aiConfigured` = key present; `aiReady` = configured and last provider status is not a hard error/`missing_key`. A green health check alone is **not** proof of a successful tutor turn.
 
-## Security
+## Security & privacy
 
-- API keys only in server env
+- API keys only in server env (never in Vite / client bundles)
 - Learner text treated as untrusted; delimited in model payload
 - Injection ≠ Show Solution (plain phrases / button only)
 - Hint output guard against full mid-sequence / final-index dumps
 - No PII collection; request body size limited
+- `.env` and `*.pdf` are gitignored
 
 ## Demo / fallback
 
-Without `GEMINI_API_KEY`, MindMate uses a **clearly labelled** rule-based fallback. With a key, normal turns use live Gemini. If the provider fails mid-run, the reply is labelled and **the turn is not consumed** so the learner can retry. The Judge Test Lab can prefill inputs or run all six scenarios through the live pipeline.
+Without `GEMINI_API_KEY`, MindMate uses a **clearly labelled** rule-based fallback. With a key, normal turns use live Gemini (`source: gemini`). If the provider fails mid-run, the reply is labelled `[Provider fallback — not live AI: …]`, **the turn is not consumed**, and the learner can retry. The Judge Test Lab can prefill inputs or run all six scenarios through the live pipeline.
+
+UX: while waiting, the tutor shows “Tutor is thinking…”, then after ~8s “Still waiting on Gemini…”, then after ~20s a longer honest wait note. Duplicate submits are blocked while busy; failed requests restore the draft.
 
 ## Testing
 
@@ -146,29 +149,46 @@ Without `GEMINI_API_KEY`, MindMate uses a **clearly labelled** rule-based fallba
 npm test --prefix server
 ```
 
-Covers the six finalist scenarios, clarification blocking Hint 2, injection vs reveal, empty/off-topic turn rules, new run, duplicate `clientRequestId`, table-style verifier variants, mocked Gemini success, and provider-failure (no turn consume).
+Evidence for the six finalist scenarios: [docs/submission/JUDGE_SCENARIOS.md](docs/submission/JUDGE_SCENARIOS.md) (**6/6** via real orchestrator).
+
+Also covers clarification blocking Hint 2, injection vs reveal, adversarial verifier wording (natural English, Hinglish, tables, partial, one-based, ambiguous), mocked Gemini success, and provider-failure (no turn consume).
 
 ## Deployment (Render free tier)
 
 Blueprint: [`render.yaml`](render.yaml)
 
-1. Push this repository to GitHub.
-2. Create a Render **Web Service** from the repo (or apply the blueprint).
-3. Build command: `npm install --prefix server && npm install --prefix client && npm run build --prefix client && npm run build --prefix server`
-4. Start command: `npm start --prefix server`
-5. Health check path: `/api/health`
-6. Set env: `PORT`, `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-flash-latest`, `NODE_ENV=production`, `CLIENT_ORIGIN` (your Render URL).
-7. Verify `/api/health` shows `aiConfigured: true`, run a tutoring turn with `source: gemini`, Show Solution, Start New Run, and confirm the key is not in client JS.
+1. Push this repository to GitHub (done: `main` on `ShaswatD13/Prompt_War`).
+2. In Render: **New → Blueprint** (or Web Service) from that repo.
+3. Build: `npm install --prefix server && npm install --prefix client && npm run build --prefix client && npm run build --prefix server`
+4. Start: `npm start --prefix server`
+5. Health check: `/api/health`
+6. Set dashboard secrets (never commit):
+   - `GEMINI_API_KEY`
+   - `CLIENT_ORIGIN` = `https://<your-service>.onrender.com`
+   - Confirm `GEMINI_MODEL=gemini-flash-latest`, `GEMINI_TIMEOUT_MS=60000`, `NODE_ENV=production`
+7. **Verify before claiming the URL:**
+   - `GET /api/health` → `aiConfigured: true`
+   - Start a session, submit a Binary Search attempt → tutor `source: gemini`, no fallback prefix, turn increments
+   - Client JS must not contain the API key
 
-**Cold starts:** Render free tier may sleep. The first request after idle can take ~30–60s; refresh `/api/health` once before a live demo. Optional: an external uptime ping every 10–14 minutes.
+**Cold starts:** free tier may sleep (~30–60s). Warm `/api/health` once before presenting.
 
-Do not claim a public demo URL until it has been verified live.
+## Demo rehearsal
+
+1. Warm `GET https://<public>/api/health` until `ok: true`.
+2. Open the public app → Start Learning (primary Binary Search).
+3. Submit a partial attempt (`low=0 high=8, I look at the middle`) → expect Gemini-labelled hint.
+4. Submit a wrong attempt → progressive hint; counters update.
+5. Complete correctly or Show Solution → Learning Report + Guardrail Log.
+6. Open Judge Test Lab → optionally Run all six; confirm pass/fail table.
+7. If Gemini is down: labelled fallback appears, turn not consumed — retry after warm health check.
 
 ## Known limitations
 
-- In-memory sessions reset on process restart / multi-instance (documented for hackathon MVP).
-- Gemini free-tier quota may force labelled fallback; **turns are not consumed on provider failure**.
-- Visual array replay activates after solution reveal (avoids spoiling mid-run).
+- In-memory sessions reset on process restart / multi-instance (hackathon MVP).
+- Gemini free-tier latency/quota may force labelled fallback; turns are **not** consumed on provider failure.
+- Visual array replay activates only after solution reveal.
+- Public Render URL must be verified live before submission forms are filled.
 
 ## Project description (≤150 words)
 
@@ -176,14 +196,14 @@ MindMate AI is a Socratic Binary Search tutor that teaches instead of telling. L
 
 ## Submission checklist
 
-- [ ] Public app URL verified
-- [ ] Public GitHub repo
-- [ ] README complete
-- [ ] ≤150-word description ready
-- [ ] No secrets committed
-- [ ] `npm test --prefix server` green
-- [ ] Six judge scenarios manually smoke-tested
-- [ ] Live Gemini turn confirmed (no fallback label)
+- [ ] Public app URL verified _(blocker: complete Render dashboard deploy + live Gemini proof)_
+- [x] Public GitHub repo — https://github.com/ShaswatD13/Prompt_War
+- [x] README complete
+- [x] ≤150-word description ready (~139 words)
+- [x] No secrets committed (`.env` / PDF ignored; client bundle scanned)
+- [x] `npm test --prefix server` green (28 tests)
+- [x] Six judge scenarios verified — see [docs/submission/JUDGE_SCENARIOS.md](docs/submission/JUDGE_SCENARIOS.md)
+- [x] Live Gemini turn confirmed locally (no fallback); **public host still pending**
 
 ## License
 

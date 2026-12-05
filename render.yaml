@@ -1,3 +1,7 @@
+# MindMate AI — Render Blueprint
+# Dashboard secrets (set manually, never commit):
+#   GEMINI_API_KEY   — Google AI Studio key (server-side only)
+#   CLIENT_ORIGIN    — https://<your-service>.onrender.com
 services:
   - type: web
     name: mindmate-ai
@@ -14,7 +18,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-flash-latest
       - key: GEMINI_TIMEOUT_MS
-        value: 45000
+        value: 60000
       - key: GEMINI_API_KEY
         sync: false
       - key: CLIENT_ORIGIN

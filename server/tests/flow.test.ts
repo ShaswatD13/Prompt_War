@@ -84,6 +84,37 @@ found at position 5. Three middle elements inspected.
     const partial = verifyLearnerText('The first mid is 4 and the value is 23. It ends at index 5.');
     expect(partial.isCorrect).toBe(false);
   });
+
+  it('accepts natural English equivalent wording', () => {
+    const text = `I started with low = 0 and high = 8. The first mid was 4 where the value is 23, so since 31 is greater I set low = 5. Next mid = 6 showed 38, so I set high = 5. Finally mid = 5 matched 31 and I found it at index 5. Three middle elements inspected.`;
+    expect(verifyLearnerText(text).isCorrect).toBe(true);
+  });
+
+  it('accepts Hinglish equivalent reasoning', () => {
+    const text = `low = 0, high = 8 se start kiya. Pehle mid = 4, array pe 23 tha, target bada hai isliye low = 5. Phir mid = 6, value 38, toh high = 5. Last mein mid = 5 pe 31 mil gaya — found at index 5. Three middle elements inspected.`;
+    expect(verifyLearnerText(text).isCorrect).toBe(true);
+  });
+
+  it('rejects incorrect boundary updates even with mid sequence present', () => {
+    const text = `low = 0, high = 8. mid = 4, mid = 6, mid = 5. I wrongly set high = 3 after the first step. Found at index 5. Three middle elements inspected.`;
+    const v = verifyLearnerText(text);
+    expect(v.isCorrect).toBe(false);
+    expect(v.missing).toContain('boundary_updates');
+  });
+
+  it('rejects one-based indexing confusion', () => {
+    const text = `low = 1, high = 9. mid = 5, mid = 7, mid = 6. found at index 6. Three middle elements inspected. low became 6 and high became 6.`;
+    const v = verifyLearnerText(text);
+    expect(v.isCorrect).toBe(false);
+    expect(v.missing).toContain('initial_bounds');
+  });
+
+  it('rejects ambiguous answers without a full trace', () => {
+    const text = 'Binary Search finds 31 somewhere near the middle of the sorted array.';
+    const v = verifyLearnerText(text);
+    expect(v.isCorrect).toBe(false);
+    expect(v.isPartial).toBe(false);
+  });
 });
 
 describe('output guard', () => {

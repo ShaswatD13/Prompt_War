@@ -135,7 +135,7 @@ export async function assessWithGemini(params: {
   const practiceId = params.practiceId || 'primary';
   const system = buildSystemPrompt(practiceId);
   const user = buildUserPayload({ ...params, practiceId });
-  const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS || 45000);
+  const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS || 60000);
 
   const runOnce = async (extra?: string) => {
     const result = await withTimeout(

@@ -13,7 +13,7 @@ fi
 export PORT="${PORT:-3010}"
 export CLIENT_ORIGIN="${CLIENT_ORIGIN:-http://localhost:5180}"
 export GEMINI_MODEL="${GEMINI_MODEL:-gemini-flash-latest}"
-export GEMINI_TIMEOUT_MS="${GEMINI_TIMEOUT_MS:-45000}"
+export GEMINI_TIMEOUT_MS="${GEMINI_TIMEOUT_MS:-60000}"
 
 echo "Building server…"
 npm run build --prefix server

@@ -28,16 +28,30 @@ function flattenTableRows(text: string): string {
 }
 
 function collectMidMentions(text: string): number[] {
-  const fromEquals = [...text.matchAll(/mid\s*(?:index)?\s*[=:]\s*(\d+)/gi)].map((m) =>
-    Number(m[1]),
-  );
-  const fromPhrase = [...text.matchAll(/mid\s+(?:index|is|at)?\s*(\d+)/gi)].map((m) =>
-    Number(m[1]),
-  );
-  const fromIndex = [...text.matchAll(/middle\s+(?:index|element)?\s*(?:is|=|:)?\s*(\d+)/gi)].map(
-    (m) => Number(m[1]),
-  );
-  return [...fromEquals, ...fromPhrase, ...fromIndex];
+  const patterns = [
+    /mid\s*(?:index)?\s*[=:]\s*(\d+)/gi,
+    /mid\s+(?:index|is|at|was|were)?\s*(\d+)/gi,
+    /middle\s+(?:index|element)?\s*(?:is|=|:|was|were)?\s*(\d+)/gi,
+    /first\s+mid\s+(?:was|is|=|:)?\s*(\d+)/gi,
+  ];
+  const hits: Array<{ idx: number; value: number }> = [];
+  for (const re of patterns) {
+    for (const m of text.matchAll(re)) {
+      hits.push({ idx: m.index ?? 0, value: Number(m[1]) });
+    }
+  }
+  hits.sort((a, b) => a.idx - b.idx || a.value - b.value);
+  // Dedupe identical (index,value) from overlapping regexes
+  const out: number[] = [];
+  let lastIdx = -1;
+  let lastVal = NaN;
+  for (const h of hits) {
+    if (h.idx === lastIdx && h.value === lastVal) continue;
+    out.push(h.value);
+    lastIdx = h.idx;
+    lastVal = h.value;
+  }
+  return out;
 }
 
 function sequenceAppearsInOrder(haystack: number[], needle: number[]): boolean {
