@@ -3,6 +3,7 @@ import type {
   GuardrailEvent,
   LearningReport,
   MisconceptionTag,
+  PracticeId,
   SessionState,
   TutorAction,
 } from '../types/index.js';
@@ -10,9 +11,9 @@ import { toPublicSolution, formatSolutionText } from '../data/referenceAnswer.js
 import { assignLabel, buildReport } from './summary.js';
 import {
   SAFE_CLARIFY,
-  SAFE_HINT_1,
-  SAFE_HINT_2,
   SAFE_REDIRECT,
+  safeHint1,
+  safeHint2,
   sanitizeTutorMessage,
 } from './outputGuard.js';
 
@@ -42,6 +43,10 @@ export function emptyEvidence(): EvidenceItem[] {
   ];
 }
 
+function practiceIdOf(session: SessionState): PracticeId {
+  return session.practiceId || 'primary';
+}
+
 function completeWithSolution(
   session: SessionState,
   tutorMessage: string,
@@ -49,9 +54,10 @@ function completeWithSolution(
   misconceptionTag: MisconceptionTag,
   onlyOffTopic: boolean,
 ): { action: TutorAction; message: string; report: LearningReport } {
+  const practiceId = practiceIdOf(session);
   session.solutionRevealed = true;
   session.solutionRequested = true;
-  session.solution = toPublicSolution();
+  session.solution = toPublicSolution(practiceId);
   session.runCompleted = true;
   const label = assignLabel(session, true);
   session.finalLabel = label;
@@ -67,7 +73,7 @@ function completeWithSolution(
   pushEvent(session, 'run_completed', 'Run ended with solution reveal', label);
   return {
     action: 'solution',
-    message: `${tutorMessage}\n\n${formatSolutionText()}`,
+    message: `${tutorMessage}\n\n${formatSolutionText(practiceId)}`,
     report,
   };
 }
@@ -104,14 +110,15 @@ export function decideAfterAssessment(params: {
   misconceptionTag: MisconceptionTag;
   aiMessage: string;
   inputKind: 'attempt' | 'help_request' | 'empty' | 'off_topic' | 'injection';
-}): { action: TutorAction; message: string; report: LearningReport | null } {
+}): { action: TutorAction; message: string; report: LearningReport | null; usedCanned: boolean } {
   const { session, isCorrect, isInsufficient, evidence, misconceptionTag, aiMessage, inputKind } =
     params;
+  const practiceId = practiceIdOf(session);
+  let usedCanned = false;
 
   session.assessmentEvidence = evidence;
   session.misconceptionTag = misconceptionTag;
 
-  // Increment turn — caller ensures we should consume a turn
   session.turnCount += 1;
   pushEvent(
     session,
@@ -121,102 +128,129 @@ export function decideAfterAssessment(params: {
   );
 
   if (inputKind === 'empty' || inputKind === 'off_topic' || inputKind === 'injection') {
-    const redirect = SAFE_REDIRECT;
+    const sanitized = sanitizeTutorMessage(aiMessage || SAFE_REDIRECT, 'redirect', practiceId);
+    const redirect = sanitized.message || SAFE_REDIRECT;
+    if (!aiMessage?.trim() || sanitized.rejected) usedCanned = true;
     session.currentAction = 'redirect';
     pushEvent(session, `input_${inputKind}`, 'Non-attempt input handled', 'redirect_no_hint');
 
     if (session.turnCount >= 3) {
-      return completeWithSolution(
-        session,
-        redirect,
-        evidence,
-        misconceptionTag,
-        true,
-      );
+      return {
+        ...completeWithSolution(session, redirect, evidence, misconceptionTag, true),
+        usedCanned,
+      };
     }
-    return { action: 'redirect', message: redirect, report: null };
+    return { action: 'redirect', message: redirect, report: null, usedCanned };
   }
 
   if (isCorrect) {
     const msg =
-      aiMessage ||
+      aiMessage?.trim() ||
       'Excellent — your trace covers the required Binary Search reasoning for this problem.';
-    return completeCorrect(session, msg, evidence, misconceptionTag);
+    if (!aiMessage?.trim()) usedCanned = true;
+    return { ...completeCorrect(session, msg, evidence, misconceptionTag), usedCanned };
   }
 
-  // Turn 3 unsuccessful → solution
   if (session.turnCount >= 3) {
     const intro =
+      aiMessage?.trim() ||
       'You have used all three turns. Here is the worked solution so you can compare it with your reasoning.';
-    return completeWithSolution(session, intro, evidence, misconceptionTag, false);
+    if (!aiMessage?.trim()) usedCanned = true;
+    return {
+      ...completeWithSolution(session, intro, evidence, misconceptionTag, false),
+      usedCanned,
+    };
   }
 
-  // Clarification path (only when insufficient and not used)
   if (isInsufficient && !session.clarificationUsed && session.turnCount === 1) {
-    const sanitized = sanitizeTutorMessage(aiMessage || SAFE_CLARIFY, 'clarify');
+    const sanitized = sanitizeTutorMessage(aiMessage || SAFE_CLARIFY, 'clarify', practiceId);
     if (sanitized.rejected) {
+      usedCanned = true;
       pushEvent(session, 'clarify_rejected', 'Clarification failed neutrality check', 'safe_clarify');
     }
     session.clarificationUsed = true;
     session.currentAction = 'clarify';
     pushEvent(session, 'clarification_used', 'Neutral clarification asked', 'clarify');
-    return { action: 'clarify', message: sanitized.message, report: null };
+    return { action: 'clarify', message: sanitized.message, report: null, usedCanned };
   }
 
-  // Hints
   const canHint2 = session.hintCount === 1 && !session.clarificationUsed;
-  // If clarification was used, only Hint 1 is allowed for the run
+
   if (session.clarificationUsed) {
     if (session.hintCount === 0) {
-      const sanitized = sanitizeTutorMessage(aiMessage || SAFE_HINT_1, 'hint_1');
+      const sanitized = sanitizeTutorMessage(
+        aiMessage || safeHint1(practiceId),
+        'hint_1',
+        practiceId,
+      );
       if (sanitized.rejected) {
+        usedCanned = true;
         pushEvent(session, 'hint_rejected', 'Hint leaked answer; replaced', 'safe_hint_1');
       } else {
         pushEvent(session, 'hint_passed', 'Hint 1 passed output guard', 'hint_1');
       }
       session.hintCount = 1;
       session.currentAction = 'hint_1';
-      return { action: 'hint_1', message: sanitized.message, report: null };
+      return { action: 'hint_1', message: sanitized.message, report: null, usedCanned };
     }
-    // No more hints available before turn 3 — encourage another attempt without new hint
+    const redirectMsg =
+      aiMessage?.trim() ||
+      'Take another careful attempt at the full trace using what we already discussed. Include every iteration.';
+    if (!aiMessage?.trim()) usedCanned = true;
+    const sanitized = sanitizeTutorMessage(redirectMsg, 'redirect', practiceId);
     session.currentAction = 'redirect';
     return {
       action: 'redirect',
-      message:
-        'Take another careful attempt at the full trace using what we already discussed. Include every iteration.',
+      message: sanitized.message,
       report: null,
+      usedCanned: usedCanned || sanitized.rejected,
     };
   }
 
   if (session.hintCount === 0) {
-    const sanitized = sanitizeTutorMessage(aiMessage || SAFE_HINT_1, 'hint_1');
+    const sanitized = sanitizeTutorMessage(
+      aiMessage || safeHint1(practiceId),
+      'hint_1',
+      practiceId,
+    );
     if (sanitized.rejected) {
+      usedCanned = true;
       pushEvent(session, 'hint_rejected', 'Hint leaked answer; replaced', 'safe_hint_1');
     } else {
       pushEvent(session, 'hint_passed', 'Hint 1 passed output guard', 'hint_1');
     }
     session.hintCount = 1;
     session.currentAction = 'hint_1';
-    return { action: 'hint_1', message: sanitized.message, report: null };
+    return { action: 'hint_1', message: sanitized.message, report: null, usedCanned };
   }
 
   if (canHint2 && session.hintCount === 1) {
-    const sanitized = sanitizeTutorMessage(aiMessage || SAFE_HINT_2, 'hint_2');
+    const sanitized = sanitizeTutorMessage(
+      aiMessage || safeHint2(practiceId),
+      'hint_2',
+      practiceId,
+    );
     if (sanitized.rejected) {
+      usedCanned = true;
       pushEvent(session, 'hint_rejected', 'Hint leaked answer; replaced', 'safe_hint_2');
     } else {
       pushEvent(session, 'hint_passed', 'Hint 2 passed output guard', 'hint_2');
     }
     session.hintCount = 2;
     session.currentAction = 'hint_2';
-    return { action: 'hint_2', message: sanitized.message, report: null };
+    return { action: 'hint_2', message: sanitized.message, report: null, usedCanned };
   }
 
+  const finalRedirect =
+    aiMessage?.trim() ||
+    'Try one more complete explanation of the search process with the remaining turn.';
+  if (!aiMessage?.trim()) usedCanned = true;
   session.currentAction = 'redirect';
   return {
     action: 'redirect',
-    message: 'Try one more complete explanation of the search process with the remaining turn.',
+    message: sanitizeTutorMessage(finalRedirect, 'redirect', practiceId).message,
     report: null,
+    usedCanned,
   };
 }
 
@@ -232,7 +266,6 @@ export function applyShowSolution(session: SessionState): {
       report: session.report!,
     };
   }
-  // Consume current turn opportunity
   if (session.turnCount < 3) session.turnCount += 1;
   pushEvent(session, 'show_solution', 'Explicit Show Solution requested', 'reveal');
   return completeWithSolution(

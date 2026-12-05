@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
-import { Eye, Loader2, Send } from 'lucide-react';
+import { Eye, Send } from 'lucide-react';
 import type { PublicSession } from '../types';
 
 interface Props {
@@ -32,29 +32,34 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
     }
   }
 
+  const lastTutor = [...session.conversation].reverse().find((m) => m.role === 'tutor');
+  const showFallbackPill = session.usedFallback && lastTutor?.source === 'fallback';
+
   return (
     <section className="surface flex h-full min-h-[28rem] flex-col rounded-2xl p-5 md:p-6">
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
         <div>
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-violet">Socratic tutor</p>
-          <h2 className="mt-1 font-[family-name:var(--font-display)] text-xl font-semibold">
-            MindMate Tutor
-          </h2>
-          <p className="text-sm text-muted">Teach, don&apos;t tell — explain your reasoning.</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-coral">
+            Socratic tutor
+          </p>
+          <h2 className="font-display mt-1 text-xl font-semibold">MindMate Tutor</h2>
+          <p className="text-sm text-muted">
+            {session.practice.label} — teach, don&apos;t tell.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
-          <span className="rounded-full border border-line bg-canvas px-3 py-1 text-muted">
+          <span className="rounded-full border border-line bg-canvas px-3 py-1 text-muted transition-colors">
             Turn {session.turnCount} / {session.limits.maxTurns}
           </span>
-          <span className="rounded-full border border-line bg-canvas px-3 py-1 text-muted">
+          <span className="rounded-full border border-line bg-canvas px-3 py-1 text-muted transition-colors">
             Hints {session.hintCount} / {session.limits.maxHints}
           </span>
-          <span className="rounded-full border border-line bg-canvas px-3 py-1 text-muted">
+          <span className="rounded-full border border-line bg-canvas px-3 py-1 text-muted transition-colors">
             Clarify: {session.clarificationUsed ? 'Used' : 'Available'}
           </span>
-          {session.usedFallback ? (
-            <span className="rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-warning">
-              Fallback (not live AI)
+          {showFallbackPill ? (
+            <span className="msg-enter rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-warning">
+              Fallback (retry free)
             </span>
           ) : null}
         </div>
@@ -64,24 +69,28 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
         {session.conversation.map((m, i) => (
           <div
             key={`${m.at}-${i}`}
-            className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+            className={`msg-enter max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
               m.role === 'learner'
-                ? 'ml-auto border border-violet/20 bg-lavender text-ink'
+                ? 'ml-auto border border-coral/25 bg-coral/10 text-ink'
                 : 'mr-auto border border-line bg-canvas text-ink'
             }`}
+            style={{ animationDelay: `${Math.min(i, 6) * 20}ms` }}
           >
-            <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted">
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
               {m.role === 'learner' ? 'You' : 'Tutor'}
               {m.source === 'fallback' ? ' · labelled fallback' : null}
               {m.source === 'gemini' ? ' · Gemini' : null}
+              {m.source === 'system' ? ' · system' : null}
             </div>
             {m.content}
           </div>
         ))}
         {busy ? (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2 text-sm text-muted">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            Thinking…
+          <div className="msg-enter mr-auto inline-flex max-w-[92%] items-center gap-2 rounded-2xl border border-coral/20 bg-butter/70 px-4 py-3 text-sm text-ink">
+            <span className="thinking-dot" />
+            <span className="thinking-dot" />
+            <span className="thinking-dot" />
+            <span className="ml-1">Tutor is thinking…</span>
           </div>
         ) : null}
         <div ref={endRef} />
@@ -89,7 +98,7 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
 
       {error ? (
         <p
-          className="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+          className="msg-enter mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-800"
           role="alert"
         >
           {error}
@@ -108,7 +117,7 @@ export function TutorChat({ session, draft, onDraft, onSubmit, onReveal, busy, e
           disabled={busy || session.runCompleted}
           rows={4}
           placeholder="Explain your reasoning..."
-          className="w-full resize-y rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink placeholder:text-muted/80 disabled:opacity-50"
+          className="w-full resize-y rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink placeholder:text-muted/80 transition-[border-color,box-shadow] duration-200 focus:border-blue focus:shadow-[0_0_0_3px_rgba(57,73,216,0.15)] focus:outline-none disabled:opacity-50"
         />
         <div className="flex flex-wrap gap-2">
           <button

@@ -2,25 +2,48 @@ import { Router } from 'express';
 import {
   handleMessage,
   handleReveal,
+  listPractices,
   newRun,
   readSession,
   startSession,
 } from '../services/tutorOrchestrator.js';
 import { isAiConfigured } from '../services/aiService.js';
+import { getProviderHealth } from '../services/providerHealth.js';
+import { isPracticeId } from '../data/practiceProblems.js';
+import { publicPracticeFor } from '../data/conceptCard.js';
 
 const router = Router();
 
 router.get('/health', (_req, res) => {
+  const health = getProviderHealth();
+  const configured = isAiConfigured();
   res.json({
     ok: true,
     service: 'MindMate AI',
-    aiConfigured: isAiConfigured(),
+    aiConfigured: configured,
+    /** Ready for live tutoring when key present and last status is not a hard error. */
+    aiReady: configured && health.status !== 'error' && health.status !== 'missing_key',
+    provider: {
+      status: configured ? health.status : 'missing_key',
+      lastError: health.lastError,
+      lastCode: health.lastCode,
+      lastCheckedAt: health.lastCheckedAt,
+    },
     timestamp: new Date().toISOString(),
   });
 });
 
-router.post('/session', (_req, res) => {
-  const session = startSession();
+router.get('/practice', (_req, res) => {
+  res.json({
+    practices: listPractices(),
+    default: publicPracticeFor('primary'),
+  });
+});
+
+router.post('/session', (req, res) => {
+  const raw = req.body?.practiceId;
+  const practiceId = isPracticeId(raw) ? raw : 'primary';
+  const session = startSession(practiceId);
   res.status(201).json(session);
 });
 
@@ -62,7 +85,9 @@ router.post('/session/:id/reveal', async (req, res) => {
 router.post('/session/:id/new-run', (req, res) => {
   const existing = readSession(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Session not found' });
-  const session = newRun(req.params.id);
+  const raw = req.body?.practiceId;
+  const practiceId = isPracticeId(raw) ? raw : undefined;
+  const session = newRun(req.params.id, practiceId);
   return res.status(201).json(session);
 });
 

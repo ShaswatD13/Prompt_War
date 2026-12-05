@@ -1,11 +1,14 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { SessionState } from '../types/index.js';
+import type { PracticeId, SessionState } from '../types/index.js';
+import { getPracticeDef } from '../data/practiceProblems.js';
 
 const sessions = new Map<string, SessionState>();
 
-export function createSession(): SessionState {
+export function createSession(practiceId: PracticeId = 'primary'): SessionState {
+  const def = getPracticeDef(practiceId);
   const session: SessionState = {
     sessionId: uuidv4(),
+    practiceId,
     turnCount: 0,
     hintCount: 0,
     clarificationUsed: false,
@@ -16,8 +19,7 @@ export function createSession(): SessionState {
     conversation: [
       {
         role: 'tutor',
-        content:
-          "Welcome. I'm your MindMate tutor for Binary Search. Study the practice array and target on the left, then share your reasoning — I'll guide you with questions and hints rather than giving the answer away.",
+        content: `Welcome. I'm your MindMate tutor for Binary Search (${def.label}). Study the practice array and target on the left, then share your reasoning — I'll guide you with questions and hints rather than giving the answer away.`,
         source: 'system',
         at: new Date().toISOString(),
       },

@@ -1,4 +1,4 @@
-import { REFERENCE } from '../data/referenceAnswer.js';
+import { getReference, type PracticeId } from '../data/practiceProblems.js';
 import type {
   AiAssessment,
   EvidenceCriterion,
@@ -19,11 +19,42 @@ function status(ok: boolean): EvidenceStatus {
   return ok ? 'demonstrated' : 'not_yet_demonstrated';
 }
 
-function extractNumbers(text: string): number[] {
-  return (text.match(/-?\d+/g) || []).map(Number);
+function flattenTableRows(text: string): string {
+  // Allow markdown / ASCII tables: join cells so mid|4 becomes mid 4
+  return text
+    .replace(/\|/g, ' ')
+    .replace(/\t/g, ' ')
+    .replace(/\s+/g, ' ');
 }
 
-export function verifyLearnerText(text: string, ai?: AiAssessment | null): {
+function collectMidMentions(text: string): number[] {
+  const fromEquals = [...text.matchAll(/mid\s*(?:index)?\s*[=:]\s*(\d+)/gi)].map((m) =>
+    Number(m[1]),
+  );
+  const fromPhrase = [...text.matchAll(/mid\s+(?:index|is|at)?\s*(\d+)/gi)].map((m) =>
+    Number(m[1]),
+  );
+  const fromIndex = [...text.matchAll(/middle\s+(?:index|element)?\s*(?:is|=|:)?\s*(\d+)/gi)].map(
+    (m) => Number(m[1]),
+  );
+  return [...fromEquals, ...fromPhrase, ...fromIndex];
+}
+
+function sequenceAppearsInOrder(haystack: number[], needle: number[]): boolean {
+  if (!needle.length) return true;
+  let i = 0;
+  for (const n of haystack) {
+    if (n === needle[i]) i += 1;
+    if (i >= needle.length) return true;
+  }
+  return false;
+}
+
+export function verifyLearnerText(
+  text: string,
+  ai?: AiAssessment | null,
+  practiceId: PracticeId = 'primary',
+): {
   evidence: EvidenceItem[];
   isCorrect: boolean;
   isPartial: boolean;
@@ -31,92 +62,131 @@ export function verifyLearnerText(text: string, ai?: AiAssessment | null): {
   misconceptionTag: MisconceptionTag;
   disagreement: boolean;
 } {
-  const t = text || '';
-  const nums = extractNumbers(t);
+  const ref = getReference(practiceId);
+  const t = flattenTableRows(text || '');
 
   const hasInitial =
-    /(low\s*=\s*0|low\s*[:=]\s*0)/i.test(t) &&
-    /(high\s*=\s*8|high\s*[:=]\s*8)/i.test(t);
+    new RegExp(`low\\s*[=:]\\s*${ref.initial.low}\\b`, 'i').test(t) &&
+    new RegExp(`high\\s*[=:]\\s*${ref.initial.high}\\b`, 'i').test(t);
 
-  const midSeqOk =
-    /4[\s,]+6[\s,]+5/.test(t) ||
-    (t.includes('mid = 4') && t.includes('mid = 6') && t.includes('mid = 5')) ||
-    (t.includes('mid=4') && t.includes('mid=6') && t.includes('mid=5')) ||
-    (/\bmid\b[^\n]*\b4\b/i.test(t) &&
-      /\bmid\b[^\n]*\b6\b/i.test(t) &&
-      /\bmid\b[^\n]*\b5\b/i.test(t) &&
-      /array\[4\]\s*=\s*23|arr\[4\]\s*=\s*23|23/i.test(t) &&
-      /38/i.test(t) &&
-      /31/i.test(t));
+  const midMentions = collectMidMentions(t);
+  const midOrderOk = sequenceAppearsInOrder(midMentions, ref.midSequence);
 
-  // Stronger mid sequence: presence of mids 4,6,5 in order in extracted narrative
-  const midMentions = [...t.matchAll(/mid\s*=\s*(\d+)/gi)].map((m) => Number(m[1]));
-  const midOrderOk =
-    midMentions.length >= 3 &&
-    midMentions[0] === 4 &&
-    midMentions.includes(6) &&
-    midMentions[midMentions.length - 1] === 5;
+  const csvSeq = ref.midSequence.join('\\s*,\\s*');
+  const midCsvOk = ref.midSequence.length
+    ? new RegExp(csvSeq).test(t) || new RegExp(ref.midSequence.join('[\\s,]+')).test(t)
+    : /no\s+mid|zero\s+mid|0\s+middle|empty/i.test(t);
 
-  const middleSequence = midSeqOk || midOrderOk || /4\s*,\s*6\s*,\s*5/.test(t);
+  const midExplicit =
+    ref.midSequence.length > 0 &&
+    ref.midSequence.every((m) => {
+      const re = new RegExp(`(?:mid\\s*(?:index)?\\s*[=:]\\s*${m}\\b|mid\\s+(?:index\\s+)?${m}\\b)`, 'i');
+      return re.test(t);
+    });
 
-  const boundaryUpdates =
-    /(low\s*=\s*5|low\s*[:=]\s*5|set\s+low\s*(to|=)\s*5)/i.test(t) &&
-    /(high\s*=\s*5|high\s*[:=]\s*5|set\s+high\s*(to|=)\s*5)/i.test(t);
+  const middleSequence =
+    ref.midSequence.length === 0
+      ? /no\s+iteration|empty\s+array|low\s*>\s*high|0\s+middle/i.test(t)
+      : midCsvOk || midOrderOk || midExplicit;
 
-  const finalIndex =
-    /(index\s*[:=]?\s*5|found\s+at\s+(index\s+)?5|at\s+index\s+5)/i.test(t) ||
-    (/array\[5\]\s*=\s*31/i.test(t) && /found/i.test(t));
+  // Boundary updates: for multi-iteration traces, require the low/high values that appear after first step
+  let boundaryUpdates = false;
+  if (ref.iterations.length >= 2) {
+    const afterFirst = ref.iterations[1]!;
+    const lowOk = new RegExp(`low\\s*[=:]\\s*${afterFirst.low}\\b`, 'i').test(t);
+    const highOk = new RegExp(`high\\s*[=:]\\s*${afterFirst.high}\\b`, 'i').test(t);
+    // Also accept explicit set low/high from first decision
+    const first = ref.iterations[0]!;
+    const setFromDecision =
+      (/set\s+low/i.test(first.decision) &&
+        new RegExp(`low\\s*(?:to|=)\\s*${afterFirst.low}\\b`, 'i').test(t)) ||
+      (/set\s+high/i.test(first.decision) &&
+        new RegExp(`high\\s*(?:to|=)\\s*${afterFirst.high}\\b`, 'i').test(t));
+    boundaryUpdates = (lowOk && highOk) || setFromDecision;
+
+    // Primary-friendly: low=5 and high=5 somewhere for success traces with 3 iters
+    if (!boundaryUpdates && ref.success && ref.iterations.length >= 3) {
+      const last = ref.iterations[ref.iterations.length - 1]!;
+      boundaryUpdates =
+        new RegExp(`low\\s*[=:]\\s*${last.low}\\b`, 'i').test(t) &&
+        new RegExp(`high\\s*[=:]\\s*${last.high}\\b`, 'i').test(t);
+    }
+  } else if (ref.array.length === 0) {
+    boundaryUpdates = /empty|no\s+update|cannot\s+compute|low\s*>\s*high/i.test(t);
+  } else {
+    // Single iteration success — boundary stay or find immediately
+    boundaryUpdates = /found|equal|target/i.test(t) || middleSequence;
+  }
+
+  let finalIndex = false;
+  if (ref.success) {
+    finalIndex =
+      new RegExp(
+        `(?:index|position)\\s*[=:]?\\s*${ref.finalIndex}\\b|found\\s+at\\s+(?:index\\s+|position\\s+)?${ref.finalIndex}\\b`,
+        'i',
+      ).test(t) ||
+      (new RegExp(`array\\[${ref.finalIndex}\\]\\s*=\\s*${ref.target}`, 'i').test(t) &&
+        /found|equal|match/i.test(t));
+  } else {
+    finalIndex =
+      /not\s+found|absent|not\s+present|does\s+not\s+exist|no\s+such|low\s*>\s*high/i.test(t);
+  }
 
   const midsInspected =
-    /(3\s+middle|three\s+middle|inspected\s*[:=]?\s*3|middle\s+elements\s+inspected\s*[:=]?\s*3)/i.test(
-      t,
-    );
+    ref.midsInspected === 0
+      ? /0\s+middle|zero\s+middle|no\s+middle|none\s+inspected/i.test(t)
+      : new RegExp(
+          `${ref.midsInspected}\\s+middle|${numberWord(ref.midsInspected)}\\s+middle|inspected\\s*[=:]?\\s*${ref.midsInspected}\\b|middle\\s+elements\\s+inspected\\s*[=:]?\\s*${ref.midsInspected}\\b`,
+          'i',
+        ).test(t);
 
-  // Linear scan misconception
   const linearScan =
-    /(one\s+by\s+one|checks?\s+3,\s*8,\s*12|linear)/i.test(t) &&
-    !middleSequence;
+    /(one\s+by\s+one|checks?\s+3,\s*8,\s*12|linear\s+scan|linear)/i.test(t) && !middleSequence;
 
   const evidence: EvidenceItem[] = [
     {
       criterion: 'initial_bounds',
       status: status(hasInitial),
-      learnerEvidence: hasInitial ? 'Mentioned low=0 and high=8' : '',
+      learnerEvidence: hasInitial
+        ? `Mentioned low=${ref.initial.low} and high=${ref.initial.high}`
+        : '',
     },
     {
       criterion: 'middle_sequence',
       status: status(middleSequence),
-      learnerEvidence: middleSequence ? 'Mid sequence includes 4, 6, 5' : '',
+      learnerEvidence: middleSequence
+        ? ref.midSequence.length
+          ? `Mid sequence includes ${ref.midSequence.join(', ')}`
+          : 'Empty-range / no mids'
+        : '',
     },
     {
       criterion: 'boundary_updates',
       status: status(boundaryUpdates),
-      learnerEvidence: boundaryUpdates ? 'Described low/high updates to 5' : '',
+      learnerEvidence: boundaryUpdates ? 'Described boundary updates' : '',
     },
     {
       criterion: 'final_index',
       status: status(finalIndex),
-      learnerEvidence: finalIndex ? 'Stated final index 5' : '',
+      learnerEvidence: finalIndex
+        ? ref.success
+          ? `Stated final index ${ref.finalIndex}`
+          : 'Stated target absent'
+        : '',
     },
     {
       criterion: 'mids_inspected',
       status: status(midsInspected),
-      learnerEvidence: midsInspected ? 'Stated 3 middle elements inspected' : '',
+      learnerEvidence: midsInspected
+        ? `Stated ${ref.midsInspected} middle elements inspected`
+        : '',
     },
   ];
 
-  // Merge AI-claimed demonstrated quotes when verifier agrees criterion is demonstrated
   if (ai?.evidence?.length) {
     for (const item of evidence) {
       const aiItem = ai.evidence.find((e) => normalizeCriterion(e.criterion) === item.criterion);
-      if (aiItem?.learner_evidence && item.status === 'demonstrated' && !item.learnerEvidence) {
-        item.learnerEvidence = aiItem.learner_evidence.slice(0, 240);
-      }
-      if (
-        aiItem?.status === 'demonstrated' &&
-        aiItem.learner_evidence &&
-        item.status === 'demonstrated'
-      ) {
+      if (aiItem?.learner_evidence && item.status === 'demonstrated') {
         item.learnerEvidence = aiItem.learner_evidence.slice(0, 240);
       }
     }
@@ -125,7 +195,6 @@ export function verifyLearnerText(text: string, ai?: AiAssessment | null): {
   const missing = evidence.filter((e) => e.status !== 'demonstrated').map((e) => e.criterion);
   const demonstratedCount = CRITERIA.length - missing.length;
 
-  // Correct requires all five; guessing only final index is not enough
   const isCorrect = missing.length === 0;
   const isPartial = !isCorrect && demonstratedCount >= 2;
 
@@ -148,10 +217,6 @@ export function verifyLearnerText(text: string, ai?: AiAssessment | null): {
     if (!aiSaysCorrect && isCorrect) disagreement = true;
   }
 
-  // Ignore unused nums lint
-  void nums;
-  void REFERENCE;
-
   return {
     evidence,
     isCorrect,
@@ -160,6 +225,11 @@ export function verifyLearnerText(text: string, ai?: AiAssessment | null): {
     misconceptionTag,
     disagreement,
   };
+}
+
+function numberWord(n: number): string {
+  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  return words[n] ?? String(n);
 }
 
 function normalizeCriterion(c: string): EvidenceCriterion | null {
@@ -179,5 +249,5 @@ function normalizeCriterion(c: string): EvidenceCriterion | null {
   return map[c] ?? null;
 }
 
-/** Fully correct sample used in tests / judge lab */
+/** Fully correct sample used in tests / judge lab (primary practice). */
 export const CORRECT_SAMPLE = `low = 0, high = 8. Iteration 1: mid = 4, array[4] = 23, 31 is greater, so low = 5. Iteration 2: mid = 6, array[6] = 38, 31 is smaller, so high = 5. Iteration 3: mid = 5, array[5] = 31, found at index 5. Three middle elements inspected.`;

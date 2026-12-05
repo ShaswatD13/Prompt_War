@@ -12,10 +12,8 @@ export function ProblemCanvas({ session, vizStep, onVizStep }: Props) {
 
   return (
     <section className="surface rounded-2xl p-5 md:p-6">
-      <p className="text-xs font-medium uppercase tracking-[0.16em] text-violet">Problem canvas</p>
-      <h2 className="mt-1 font-[family-name:var(--font-display)] text-2xl font-semibold">
-        Let&apos;s solve this together.
-      </h2>
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-coral">Problem canvas</p>
+      <h2 className="font-display mt-1 text-2xl font-semibold">Let&apos;s solve this together.</h2>
       <p className="mt-2 text-sm text-muted">{practice.prompt}</p>
 
       <div className="mt-5 flex flex-wrap gap-3 text-sm">
@@ -25,6 +23,11 @@ export function ProblemCanvas({ session, vizStep, onVizStep }: Props) {
         <span className="rounded-full border border-line bg-canvas px-3 py-1 text-muted">
           Sorted ascending · 0-based indexes
         </span>
+        {practice.label ? (
+          <span className="rounded-full border border-coral/20 bg-coral/10 px-3 py-1 text-xs font-medium text-coral">
+            {practice.label}
+          </span>
+        ) : null}
       </div>
 
       <div className="mt-6">
@@ -36,7 +39,7 @@ export function ProblemCanvas({ session, vizStep, onVizStep }: Props) {
         />
       </div>
 
-      {solutionRevealed && solution ? (
+      {solutionRevealed && solution && solution.iterations.length > 0 ? (
         <div className="mt-4 flex items-center gap-2">
           <label htmlFor="canvas-viz-step" className="text-xs text-muted">
             Replay step
@@ -45,10 +48,10 @@ export function ProblemCanvas({ session, vizStep, onVizStep }: Props) {
             id="canvas-viz-step"
             type="range"
             min={0}
-            max={solution.iterations.length - 1}
+            max={Math.max(0, solution.iterations.length - 1)}
             value={vizStep}
             onChange={(e) => onVizStep(Number(e.target.value))}
-            className="flex-1 accent-violet"
+            className="flex-1 accent-coral"
           />
         </div>
       ) : (

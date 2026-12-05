@@ -11,11 +11,12 @@ import { AppHeader, type NavKey } from './components/AppHeader';
 import {
   createSession,
   getHealth,
+  getPracticeCatalog,
   revealSolution,
   sendMessage,
   startNewRun,
 } from './services/api';
-import type { PublicSession } from './types';
+import type { PracticeId, PracticeInfo, PracticeListItem, PublicSession } from './types';
 
 type Screen = 'landing' | 'concept' | 'workspace';
 
@@ -26,29 +27,55 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+  const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [vizStep, setVizStep] = useState(0);
+  const [practice, setPractice] = useState<PracticeInfo | null>(null);
+  const [practices, setPractices] = useState<PracticeListItem[]>([]);
 
   useEffect(() => {
     getHealth()
-      .then((h) => setAiConfigured(h.aiConfigured))
-      .catch(() => setAiConfigured(null));
+      .then((h) => {
+        setAiConfigured(h.aiConfigured);
+        setAiReady(h.aiReady ?? h.aiConfigured);
+      })
+      .catch(() => {
+        setAiConfigured(null);
+        setAiReady(null);
+      });
+    getPracticeCatalog()
+      .then((c) => {
+        setPractices(c.practices);
+        setPractice(c.default);
+      })
+      .catch(() => undefined);
   }, []);
 
-  const begin = useCallback(async () => {
+  const refreshHealth = useCallback(() => {
+    getHealth()
+      .then((h) => {
+        setAiConfigured(h.aiConfigured);
+        setAiReady(h.aiReady ?? h.aiConfigured);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const begin = useCallback(async (practiceId: PracticeId = 'primary') => {
     setBusy(true);
     setError(null);
     try {
-      const s = await createSession();
+      const s = await createSession(practiceId);
       setSession(s);
+      setPractice(s.practice);
       setDraft('');
       setVizStep(0);
       setScreen('workspace');
+      refreshHealth();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to start session');
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [refreshHealth]);
 
   const submit = useCallback(async () => {
     if (!session) return;
@@ -60,13 +87,14 @@ export default function App() {
       setSession(next);
       setDraft('');
       if (next.solutionRevealed) setVizStep((next.solution?.iterations.length || 1) - 1);
+      refreshHealth();
     } catch (e) {
       setDraft(preserved);
       setError(e instanceof Error ? e.message : 'Request failed');
     } finally {
       setBusy(false);
     }
-  }, [session, draft]);
+  }, [session, draft, refreshHealth]);
 
   const reveal = useCallback(async () => {
     if (!session) return;
@@ -83,13 +111,17 @@ export default function App() {
     }
   }, [session]);
 
-  const reset = useCallback(async () => {
+  const reset = useCallback(async (practiceId?: PracticeId) => {
     if (!session) return;
     setBusy(true);
     setError(null);
     try {
-      const next = await startNewRun(session.sessionId);
+      const next = await startNewRun(
+        session.sessionId,
+        practiceId || session.practice.practiceId,
+      );
       setSession(next);
+      setPractice(next.practice);
       setDraft('');
       setVizStep(0);
     } catch (e) {
@@ -111,12 +143,11 @@ export default function App() {
       }
       if (key === 'tutor') {
         if (session) setScreen('workspace');
-        else void begin();
+        else void begin('primary');
         return;
       }
       if (key === 'insights') {
-        if (session?.runCompleted) setScreen('workspace');
-        else if (session) setScreen('workspace');
+        if (session) setScreen('workspace');
         else setScreen('concept');
       }
     },
@@ -127,11 +158,13 @@ export default function App() {
     return (
       <>
         <Landing
-          onStart={begin}
+          onStart={() => void begin('primary')}
           onExplore={() => setScreen('concept')}
           onNavigate={onNavigate}
           loading={busy}
           aiConfigured={aiConfigured}
+          aiReady={aiReady}
+          practice={practice}
         />
         {error ? (
           <p className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 text-sm text-rose-800 shadow-lg">
@@ -146,10 +179,13 @@ export default function App() {
     return (
       <>
         <ConceptSpace
-          onStart={begin}
+          onStart={(id) => void begin(id || 'primary')}
           onNavigate={onNavigate}
           loading={busy}
           aiConfigured={aiConfigured}
+          aiReady={aiReady}
+          practice={practice}
+          practices={practices}
         />
         {error ? (
           <p className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 text-sm text-rose-800 shadow-lg">
@@ -169,14 +205,32 @@ export default function App() {
       <AppHeader
         active={headerActive}
         onNavigate={onNavigate}
-        onStart={reset}
+        onStart={() => void reset()}
         startLabel="Start New Run"
         startDisabled={busy || !session.runCompleted}
         showStart={session.runCompleted}
         aiConfigured={aiConfigured}
+        aiReady={aiReady}
       />
 
       <div className="mx-auto max-w-7xl px-4 pt-6 md:px-6">
+        {session.runCompleted ? (
+          <div className="mb-4 flex flex-wrap gap-2">
+            <span className="text-xs text-muted self-center">Continue with another instance:</span>
+            {practices.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="lift rounded-lg border border-line bg-surface px-3 py-1.5 text-xs hover:bg-butter disabled:opacity-50"
+                disabled={busy}
+                onClick={() => void reset(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1.1fr)_minmax(0,1fr)] lg:items-start">
           <div className="order-2 lg:order-1">
             <ProblemPanel session={session} vizStep={vizStep} onVizStep={setVizStep} compact />
@@ -188,7 +242,7 @@ export default function App() {
               <LearningReportView
                 report={session.report}
                 solution={session.solution}
-                onNewRun={reset}
+                onNewRun={() => void reset()}
                 busy={busy}
               />
             ) : null}

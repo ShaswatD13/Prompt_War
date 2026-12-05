@@ -1,4 +1,4 @@
-import type { PublicSession } from '../types';
+import type { HealthResponse, PracticeId, PracticeListItem, PracticeInfo, PublicSession } from '../types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -13,11 +13,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function getHealth() {
-  return request<{ ok: boolean; aiConfigured: boolean }>('/api/health');
+  return request<HealthResponse>('/api/health');
 }
 
-export function createSession() {
-  return request<PublicSession>('/api/session', { method: 'POST' });
+export function getPracticeCatalog() {
+  return request<{ practices: PracticeListItem[]; default: PracticeInfo }>('/api/practice');
+}
+
+export function createSession(practiceId: PracticeId = 'primary') {
+  return request<PublicSession>('/api/session', {
+    method: 'POST',
+    body: JSON.stringify({ practiceId }),
+  });
 }
 
 export function getSession(id: string) {
@@ -35,6 +42,9 @@ export function revealSolution(id: string) {
   return request<PublicSession>(`/api/session/${id}/reveal`, { method: 'POST' });
 }
 
-export function startNewRun(id: string) {
-  return request<PublicSession>(`/api/session/${id}/new-run`, { method: 'POST' });
+export function startNewRun(id: string, practiceId?: PracticeId) {
+  return request<PublicSession>(`/api/session/${id}/new-run`, {
+    method: 'POST',
+    body: JSON.stringify(practiceId ? { practiceId } : {}),
+  });
 }

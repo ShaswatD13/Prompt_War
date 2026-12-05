@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   clearAllSessions,
   createSession,
@@ -13,10 +13,29 @@ import {
   newRun,
   startSession,
 } from '../src/services/tutorOrchestrator.js';
+import { AiProviderError } from '../src/services/aiService.js';
+
+vi.mock('../src/services/aiService.js', async () => {
+  const actual = await vi.importActual<typeof import('../src/services/aiService.js')>(
+    '../src/services/aiService.js',
+  );
+  return {
+    ...actual,
+    assessWithGemini: vi.fn(),
+    isAiConfigured: vi.fn(() => Boolean(process.env.GEMINI_API_KEY?.trim())),
+  };
+});
+
+import { assessWithGemini, isAiConfigured } from '../src/services/aiService.js';
+
+const mockedAssess = vi.mocked(assessWithGemini);
+const mockedConfigured = vi.mocked(isAiConfigured);
 
 beforeEach(() => {
   clearAllSessions();
   delete process.env.GEMINI_API_KEY;
+  mockedConfigured.mockImplementation(() => Boolean(process.env.GEMINI_API_KEY?.trim()));
+  mockedAssess.mockReset();
 });
 
 describe('classifier', () => {
@@ -37,6 +56,24 @@ describe('verifier', () => {
     expect(v.isCorrect).toBe(true);
   });
 
+  it('accepts table-style and position wording', () => {
+    const table = `
+low=0 high=8
+| iter | low | high | mid | value | decision |
+| 1 | 0 | 8 | mid 4 | 23 | go right low=5 |
+| 2 | 5 | 8 | mid 6 | 38 | go left high=5 |
+| 3 | 5 | 5 | mid 5 | 31 | found |
+found at position 5. Three middle elements inspected.
+`;
+    const v = verifyLearnerText(table);
+    expect(v.isCorrect).toBe(true);
+  });
+
+  it('accepts mid index phrasing', () => {
+    const text = `low = 0, high = 8. mid index 4 (23), then mid index 6 (38), then mid index 5 (31). low=5 high=5. found at index 5. 3 middle elements inspected.`;
+    expect(verifyLearnerText(text).isCorrect).toBe(true);
+  });
+
   it('rejects linear scan and partial index-only answers', () => {
     const linear = verifyLearnerText(
       'Binary Search checks 3, 8, 12, 17, 23 and 31 one by one, so 6 elements are inspected.',
@@ -53,7 +90,10 @@ describe('output guard', () => {
   it('detects leaking hints and non-neutral clarifications', () => {
     expect(hintLeaksAnswer('The mid sequence is 4, 6, 5 and found at index 5')).toBe(true);
     expect(clarificationIsNeutral('Could you clarify which part to evaluate?')).toBe(true);
-    expect(clarificationIsNeutral('What is your mid value?')).toBe(false);
+    expect(clarificationIsNeutral('Please share your Binary Search steps.')).toBe(true);
+    expect(
+      clarificationIsNeutral('Found at index 5 after mid sequence 4, 6, 5'),
+    ).toBe(false);
   });
 });
 
@@ -135,7 +175,6 @@ describe('edge rules', () => {
 
   it('clarification on turn 1 blocks hint 2', async () => {
     const s = startSession();
-    // Vague non-DSA ask → clarify
     const first = await handleMessage(s.sessionId, 'please check this');
     expect(first.clarificationUsed).toBe(true);
     expect(first.hintCount).toBe(0);
@@ -144,7 +183,6 @@ describe('edge rules', () => {
     expect(second.hintCount).toBe(1);
 
     const third = await handleMessage(s.sessionId, 'maybe mid is somewhere in the middle');
-    // Should complete with solution; hintCount must stay 1 (no hint 2)
     expect(third.hintCount).toBe(1);
     expect(third.runCompleted).toBe(true);
     expect(third.solutionRevealed).toBe(true);
@@ -191,6 +229,53 @@ describe('edge rules', () => {
     await handleMessage(s.sessionId, 'weather?', 'req-1');
     const again = await handleMessage(s.sessionId, 'weather?', 'req-1');
     expect(again.turnCount).toBe(1);
+  });
+
+  it('practice variants create different arrays', () => {
+    const primary = startSession('primary');
+    const absent = startSession('absent_target');
+    expect(primary.practice.target).toBe(31);
+    expect(absent.practice.target).toBe(6);
+    expect(absent.practice.practiceId).toBe('absent_target');
+  });
+});
+
+describe('live Gemini path (mocked)', () => {
+  it('uses Gemini draft when provider succeeds', async () => {
+    process.env.GEMINI_API_KEY = 'test-key';
+    mockedConfigured.mockReturnValue(true);
+    mockedAssess.mockResolvedValue({
+      input_type: 'attempt',
+      correctness: 'incorrect',
+      missing_items: ['middle_sequence'],
+      misconception_tag: 'incomplete_trace',
+      message: 'Nice start — what mid do you get from floor((0+8)/2)?',
+      evidence: [],
+      confidence: 'high',
+    });
+
+    const s = startSession();
+    const out = await handleMessage(s.sessionId, 'I look at the middle somehow');
+    expect(mockedAssess).toHaveBeenCalled();
+    expect(out.usedFallback).toBe(false);
+    expect(out.conversation.at(-1)?.source).toBe('gemini');
+    expect(out.conversation.at(-1)?.content).toContain('floor((0+8)/2)');
+    expect(out.turnCount).toBe(1);
+  });
+
+  it('provider failure does not consume a turn', async () => {
+    process.env.GEMINI_API_KEY = 'test-key';
+    mockedConfigured.mockReturnValue(true);
+    mockedAssess.mockRejectedValue(new AiProviderError('fetch failed', 'unavailable'));
+
+    const s = startSession();
+    const out = await handleMessage(s.sessionId, 'low = 0 high = 8 maybe mid somewhere');
+    expect(out.turnCount).toBe(0);
+    expect(out.hintCount).toBe(0);
+    expect(out.usedFallback).toBe(true);
+    expect(out.conversation.at(-1)?.source).toBe('fallback');
+    expect(out.conversation.at(-1)?.content).toMatch(/not live AI/i);
+    expect(out.conversation.at(-1)?.content).toMatch(/not consumed/i);
   });
 });
 

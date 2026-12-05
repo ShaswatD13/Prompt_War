@@ -3,6 +3,8 @@ export type UnderstandingLabel =
   | 'Developing'
   | 'Getting Started';
 
+export type PracticeId = 'primary' | 'absent_target' | 'empty' | 'single';
+
 export interface EvidenceItem {
   criterion: string;
   status: 'demonstrated' | 'not_yet_demonstrated';
@@ -50,6 +52,28 @@ export interface PublicSolution {
   success: boolean;
 }
 
+export interface PracticeInfo {
+  array: number[];
+  target: number;
+  prompt: string;
+  topic: string;
+  objective: string;
+  notes: string[];
+  formula: string;
+  complexity: { time: string; space: string };
+  practiceId: PracticeId;
+  label: string;
+  description: string;
+}
+
+export interface PracticeListItem {
+  id: PracticeId;
+  label: string;
+  description: string;
+  array: number[];
+  target: number;
+}
+
 export interface PublicSession {
   sessionId: string;
   turnCount: number;
@@ -63,14 +87,17 @@ export interface PublicSession {
   events: GuardrailEvent[];
   usedFallback: boolean;
   limits: { maxTurns: number; maxHints: number; maxClarifications: number };
-  practice: {
-    array: number[];
-    target: number;
-    prompt: string;
-    topic: string;
-    objective: string;
-    notes: string[];
-    formula: string;
-    complexity: { time: string; space: string };
+  practice: PracticeInfo;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  aiConfigured: boolean;
+  aiReady?: boolean;
+  provider?: {
+    status: string;
+    lastError: string | null;
+    lastCode: string | null;
+    lastCheckedAt: string | null;
   };
 }

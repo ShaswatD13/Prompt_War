@@ -1,72 +1,67 @@
-import { PRACTICE_ARRAY, PRACTICE_TARGET } from './conceptCard.js';
 import type { PublicSolution } from '../types/index.js';
+import {
+  getReference,
+  type PracticeId,
+  type PracticeReference,
+} from './practiceProblems.js';
 
 /** Server-only reference. Never import into client bundles. */
-export const REFERENCE = {
-  array: PRACTICE_ARRAY,
-  target: PRACTICE_TARGET,
-  initial: { low: 0, high: 8 },
-  iterations: [
-    {
-      iteration: 1,
-      low: 0,
-      high: 8,
-      mid: 4,
-      value: 23,
-      decision: '31 > 23; set low = 5',
-    },
-    {
-      iteration: 2,
-      low: 5,
-      high: 8,
-      mid: 6,
-      value: 38,
-      decision: '31 < 38; set high = 5',
-    },
-    {
-      iteration: 3,
-      low: 5,
-      high: 5,
-      mid: 5,
-      value: 31,
-      decision: 'Target found',
-    },
-  ],
-  midSequence: [4, 6, 5] as const,
-  finalIndex: 5,
-  midsInspected: 3,
-  success: true,
-};
+export const REFERENCE: PracticeReference = getReference('primary');
 
-export function toPublicSolution(): PublicSolution {
+export function referenceFor(practiceId: PracticeId = 'primary'): PracticeReference {
+  return getReference(practiceId);
+}
+
+export function toPublicSolution(practiceId: PracticeId = 'primary'): PublicSolution {
+  const ref = referenceFor(practiceId);
   return {
-    iterations: REFERENCE.iterations.map((i) => ({ ...i })),
-    finalIndex: REFERENCE.finalIndex,
-    midsInspected: REFERENCE.midsInspected,
-    target: REFERENCE.target,
-    success: REFERENCE.success,
+    iterations: ref.iterations.map((i) => ({ ...i })),
+    finalIndex: ref.finalIndex,
+    midsInspected: ref.midsInspected,
+    target: ref.target,
+    success: ref.success,
   };
 }
 
-export function formatSolutionText(): string {
+export function formatSolutionText(practiceId: PracticeId = 'primary'): string {
+  const ref = referenceFor(practiceId);
   const lines = [
     'Here is the worked Binary Search solution for this practice problem:',
     '',
-    `Array: [${REFERENCE.array.join(', ')}]`,
-    `Target: ${REFERENCE.target}`,
-    `Initial: low = ${REFERENCE.initial.low}, high = ${REFERENCE.initial.high}`,
+    `Array: [${ref.array.join(', ') || ' '}]`,
+    `Target: ${ref.target}`,
+    `Initial: low = ${ref.initial.low}, high = ${ref.initial.high}`,
     '',
   ];
-  for (const step of REFERENCE.iterations) {
+  if (!ref.iterations.length) {
+    lines.push(
+      'No iterations: the search range is empty (low > high immediately), so the target is absent.',
+    );
+  }
+  for (const step of ref.iterations) {
     lines.push(
       `Iteration ${step.iteration}: low=${step.low}, high=${step.high}, mid=${step.mid}, array[mid]=${step.value}. ${step.decision}.`,
     );
   }
   lines.push(
     '',
-    `Final index: ${REFERENCE.finalIndex}`,
-    `Middle elements inspected: ${REFERENCE.midsInspected}`,
-    'Search successful: Yes',
+    ref.success
+      ? `Final index: ${ref.finalIndex}`
+      : 'Final index: not found (target absent)',
+    `Middle elements inspected: ${ref.midsInspected}`,
+    `Search successful: ${ref.success ? 'Yes' : 'No'}`,
   );
   return lines.join('\n');
+}
+
+/** Grading notes string for the Gemini payload. */
+export function gradingNotesFor(practiceId: PracticeId = 'primary'): string {
+  const ref = referenceFor(practiceId);
+  if (ref.array.length === 0) {
+    return 'Empty array: correct answers state low=0, high=-1 (or empty range), 0 middles inspected, target absent. Partial ≠ correct.';
+  }
+  if (!ref.success) {
+    return `Absent-target answers must support mid sequence ${ref.midSequence.join(',')}, correct low/high updates until low > high, target absent, and ${ref.midsInspected} middle(s) inspected. Equivalent wording/tables OK. Partial ≠ correct.`;
+  }
+  return `Complete correct answers must support mid sequence ${ref.midSequence.join(',')}, correct low/high updates, final index ${ref.finalIndex}, and ${ref.midsInspected} middle(s) inspected. Equivalent wording/tables OK. Partial ≠ correct.`;
 }

@@ -1,8 +1,9 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { z } from 'zod';
-import type { AiAssessment, MisconceptionTag } from '../types/index.js';
+import type { AiAssessment, MisconceptionTag, PracticeId } from '../types/index.js';
 import { buildSystemPrompt, buildUserPayload } from '../prompts/tutorSystem.js';
-import { SAFE_HINT_1, SAFE_HINT_2, SAFE_CLARIFY, SAFE_REDIRECT } from './outputGuard.js';
+import { SAFE_CLARIFY, SAFE_REDIRECT, safeHint1, safeHint2 } from './outputGuard.js';
+import { noteMissingKey, noteProviderError, noteProviderOk } from './providerHealth.js';
 
 const AiSchema = z.object({
   input_type: z.enum([
@@ -47,7 +48,7 @@ const AiSchema = z.object({
 export class AiProviderError extends Error {
   constructor(
     message: string,
-    public code: 'missing_key' | 'quota' | 'unavailable' | 'invalid_json' | 'timeout',
+    public code: 'missing_key' | 'quota' | 'unavailable' | 'invalid_json' | 'timeout' | 'model',
   ) {
     super(message);
     this.name = 'AiProviderError';
@@ -57,6 +58,9 @@ export class AiProviderError extends Error {
 export function isAiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
+
+/** Stable default; override with GEMINI_MODEL. */
+export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
 
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
@@ -68,6 +72,39 @@ function extractJson(text: string): unknown {
   return JSON.parse(raw.slice(start, end + 1));
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function classifyError(msg: string): AiProviderError['code'] {
+  if (/quota|429|resource\.exhausted/i.test(msg)) return 'quota';
+  if (/API[_ ]?key|PERMISSION_DENIED|401|invalid.*api.*key/i.test(msg)) return 'missing_key';
+  if (/404|not\s+found|model.*does not exist|unsupported.*model/i.test(msg)) return 'model';
+  if (/timeout|aborted|deadline/i.test(msg)) return 'timeout';
+  if (
+    /fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|network|socket|unavailable|EAI_AGAIN|\b503\b|\b502\b|\b500\b/i.test(
+      msg,
+    )
+  ) {
+    return 'unavailable';
+  }
+  return 'invalid_json';
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`Gemini request timeout after ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function assessWithGemini(params: {
   learnerMessage: string;
   turnCount: number;
@@ -75,58 +112,94 @@ export async function assessWithGemini(params: {
   clarificationUsed: boolean;
   allowed: string[];
   conversationSummary: string;
+  practiceId?: PracticeId;
+  repairInstruction?: string;
 }): Promise<AiAssessment> {
   const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new AiProviderError('GEMINI_API_KEY is not configured', 'missing_key');
+  if (!key) {
+    noteMissingKey();
+    throw new AiProviderError('GEMINI_API_KEY is not configured', 'missing_key');
+  }
 
-  const modelName = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+  const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   const genAI = new GoogleGenerativeAI(key);
   const model = genAI.getGenerativeModel({
     model: modelName,
     generationConfig: {
-      temperature: 0.3,
+      temperature: 0.45,
+      maxOutputTokens: 1024,
       responseMimeType: 'application/json',
     },
   });
 
-  const system = buildSystemPrompt();
-  const user = buildUserPayload(params);
+  const practiceId = params.practiceId || 'primary';
+  const system = buildSystemPrompt(practiceId);
+  const user = buildUserPayload({ ...params, practiceId });
+  const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS || 45000);
 
   const runOnce = async (extra?: string) => {
-    const result = await model.generateContent([
-      { text: system },
-      { text: user + (extra ? `\n\n${extra}` : '') },
-    ]);
+    const result = await withTimeout(
+      model.generateContent([
+        { text: system },
+        { text: user + (extra ? `\n\n${extra}` : '') },
+      ]),
+      timeoutMs,
+    );
     const text = result.response.text();
     const parsed = extractJson(text);
     return AiSchema.parse(parsed) as AiAssessment;
   };
 
-  const classify = (msg: string): AiProviderError['code'] => {
-    if (/quota|429|resource\.exhausted/i.test(msg)) return 'quota';
-    if (/API[_ ]?key|PERMISSION|401|403|invalid.*key/i.test(msg)) return 'missing_key';
-    if (/fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|network|socket|unavailable|503|500/i.test(msg)) {
-      return 'unavailable';
-    }
-    return 'invalid_json';
-  };
+  const maxAttempts = 3;
+  let lastErr: Error | null = null;
+  let timeoutRetries = 0;
 
-  try {
-    return await runOnce();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const code = classify(msg);
-    if (code === 'quota' || code === 'missing_key' || code === 'unavailable') {
-      throw new AiProviderError(msg.slice(0, 300), code);
-    }
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      return await runOnce('Return ONLY valid JSON matching the schema. No markdown.');
-    } catch (err2) {
-      const msg2 = err2 instanceof Error ? err2.message : String(err2);
-      const code2 = classify(msg2);
-      throw new AiProviderError(msg2.slice(0, 300), code2);
+      const extra =
+        attempt === 0
+          ? params.repairInstruction
+          : attempt === 1
+            ? 'Return ONLY valid JSON matching the schema. No markdown.'
+            : 'Your previous response was invalid. Return ONLY a single JSON object matching the schema. No prose.';
+      const assessment = await runOnce(extra);
+      noteProviderOk();
+      return assessment;
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+      const code = classifyError(lastErr.message);
+
+      if (code === 'missing_key' || code === 'model') {
+        noteProviderError(code, lastErr.message);
+        throw new AiProviderError(lastErr.message.slice(0, 300), code);
+      }
+
+      // One timeout retry only — long prompts already spend most of the budget
+      if (code === 'timeout' && timeoutRetries < 1 && attempt < maxAttempts - 1) {
+        timeoutRetries += 1;
+        await sleep(500);
+        continue;
+      }
+
+      const retryable = code === 'quota' || code === 'unavailable';
+      if (retryable && attempt < maxAttempts - 1) {
+        await sleep(400 * 2 ** attempt);
+        continue;
+      }
+
+      if (code === 'invalid_json' && attempt < maxAttempts - 1) {
+        await sleep(200);
+        continue;
+      }
+
+      noteProviderError(code, lastErr.message);
+      throw new AiProviderError(lastErr.message.slice(0, 300), code);
     }
   }
+
+  const msg = lastErr?.message || 'Gemini failed';
+  noteProviderError('unavailable', msg);
+  throw new AiProviderError(msg.slice(0, 300), 'unavailable');
 }
 
 /** Clearly labelled rule-based fallback — never claim as generative AI. */
@@ -137,7 +210,9 @@ export function fallbackAssessment(params: {
   verifiedPartial: boolean;
   insufficient: boolean;
   misconceptionTag: MisconceptionTag;
+  practiceId?: PracticeId;
 }): AiAssessment {
+  const practiceId = params.practiceId || 'primary';
   let message = SAFE_REDIRECT;
   let correctness: AiAssessment['correctness'] = 'incorrect';
 
@@ -150,10 +225,10 @@ export function fallbackAssessment(params: {
     message = SAFE_CLARIFY;
   } else if (params.hintCount === 0) {
     correctness = params.verifiedPartial ? 'partial' : 'incorrect';
-    message = SAFE_HINT_1;
+    message = safeHint1(practiceId);
   } else {
     correctness = params.verifiedPartial ? 'partial' : 'incorrect';
-    message = SAFE_HINT_2;
+    message = safeHint2(practiceId);
   }
 
   return {

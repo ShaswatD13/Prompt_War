@@ -12,18 +12,18 @@ export function ProblemPanel({ session, vizStep, onVizStep, compact }: Props) {
   const { practice, solution, solutionRevealed } = session;
 
   return (
-    <aside className={`surface flex h-full flex-col gap-5 rounded-2xl p-5 ${compact ? 'md:p-5' : 'md:p-6'}`}>
+    <aside
+      className={`surface flex h-full flex-col gap-5 rounded-2xl p-5 ${compact ? 'md:p-5' : 'md:p-6'}`}
+    >
       <div>
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-violet">Concept</p>
-        <h2 className="mt-1 font-[family-name:var(--font-display)] text-xl font-semibold md:text-2xl">
-          {practice.topic}
-        </h2>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-coral">Concept</p>
+        <h2 className="font-display mt-1 text-xl font-semibold md:text-2xl">{practice.topic}</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">{practice.objective}</p>
       </div>
 
-      <div className="rounded-xl border border-line bg-lavender/50 p-4">
+      <div className="rounded-xl border border-line bg-butter/60 p-4">
         <p className="text-xs text-muted">Formula</p>
-        <code className="mt-1 block text-sm text-violet">{practice.formula}</code>
+        <code className="mt-1 block text-sm font-semibold text-blue">{practice.formula}</code>
         <p className="mt-2 text-xs text-muted">
           Time {practice.complexity.time} · Space {practice.complexity.space}
         </p>
@@ -32,7 +32,7 @@ export function ProblemPanel({ session, vizStep, onVizStep, compact }: Props) {
       {!compact ? (
         <ul className="space-y-2 text-sm text-muted">
           {practice.notes.slice(0, 3).map((n) => (
-            <li key={n} className="leading-relaxed before:mr-2 before:text-violet before:content-['•']">
+            <li key={n} className="leading-relaxed before:mr-2 before:text-coral before:content-['•']">
               {n}
             </li>
           ))}
@@ -40,7 +40,7 @@ export function ProblemPanel({ session, vizStep, onVizStep, compact }: Props) {
       ) : null}
 
       <div>
-        <h3 className="text-sm font-medium">Practice problem</h3>
+        <h3 className="text-sm font-semibold">Practice problem</h3>
         <p className="mt-1 text-sm text-muted">Target {practice.target} in the array below.</p>
         <div className="mt-4">
           <ArrayViz
@@ -50,7 +50,7 @@ export function ProblemPanel({ session, vizStep, onVizStep, compact }: Props) {
             stepIndex={vizStep}
           />
         </div>
-        {solutionRevealed && solution ? (
+        {solutionRevealed && solution && solution.iterations.length > 0 ? (
           <div className="mt-3 flex items-center gap-2">
             <label htmlFor="viz-step" className="text-xs text-muted">
               Replay step
@@ -59,10 +59,10 @@ export function ProblemPanel({ session, vizStep, onVizStep, compact }: Props) {
               id="viz-step"
               type="range"
               min={0}
-              max={solution.iterations.length - 1}
+              max={Math.max(0, solution.iterations.length - 1)}
               value={vizStep}
               onChange={(e) => onVizStep(Number(e.target.value))}
-              className="flex-1 accent-violet"
+              className="flex-1 accent-coral"
             />
           </div>
         ) : null}

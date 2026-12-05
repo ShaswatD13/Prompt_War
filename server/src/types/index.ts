@@ -95,8 +95,11 @@ export interface PublicSolution {
   success: boolean;
 }
 
+export type PracticeId = 'primary' | 'absent_target' | 'empty' | 'single';
+
 export interface SessionState {
   sessionId: string;
+  practiceId: PracticeId;
   turnCount: number;
   hintCount: number;
   clarificationUsed: boolean;
@@ -114,6 +117,7 @@ export interface SessionState {
   events: GuardrailEvent[];
   report: LearningReport | null;
   solution: PublicSolution | null;
+  /** True only when the latest AI-backed tutor reply used labelled fallback. */
   usedFallback: boolean;
 }
 
@@ -153,5 +157,8 @@ export interface PublicSession {
     notes: string[];
     formula: string;
     complexity: { time: string; space: string };
+    practiceId: PracticeId;
+    label: string;
+    description: string;
   };
 }
