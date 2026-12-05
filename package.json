@@ -4,9 +4,9 @@
   "private": true,
   "description": "MindMate AI — Teach, Don't Tell",
   "scripts": {
-    "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
-    "dev:server": "npm run dev --prefix server",
-    "dev:client": "npm run dev --prefix client",
+    "dev": "bash scripts/dev.sh",
+    "dev:server": "npm run build --prefix server && npm run start --prefix server",
+    "dev:client": "npm run dev --prefix client -- --port 5173 --strictPort",
     "build": "npm run build --prefix client && npm run build --prefix server",
     "start": "npm run start --prefix server",
     "test": "npm run test --prefix server"

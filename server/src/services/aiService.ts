@@ -79,7 +79,7 @@ export async function assessWithGemini(params: {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new AiProviderError('GEMINI_API_KEY is not configured', 'missing_key');
 
-  const modelName = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+  const modelName = process.env.GEMINI_MODEL || 'gemini-flash-latest';
   const genAI = new GoogleGenerativeAI(key);
   const model = genAI.getGenerativeModel({
     model: modelName,
@@ -102,20 +102,29 @@ export async function assessWithGemini(params: {
     return AiSchema.parse(parsed) as AiAssessment;
   };
 
+  const classify = (msg: string): AiProviderError['code'] => {
+    if (/quota|429|resource\.exhausted/i.test(msg)) return 'quota';
+    if (/API[_ ]?key|PERMISSION|401|403|invalid.*key/i.test(msg)) return 'missing_key';
+    if (/fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|network|socket|unavailable|503|500/i.test(msg)) {
+      return 'unavailable';
+    }
+    return 'invalid_json';
+  };
+
   try {
     return await runOnce();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (/quota|429|resource.exhausted/i.test(msg)) {
-      throw new AiProviderError('AI quota exceeded', 'quota');
+    const code = classify(msg);
+    if (code === 'quota' || code === 'missing_key' || code === 'unavailable') {
+      throw new AiProviderError(msg.slice(0, 300), code);
     }
     try {
       return await runOnce('Return ONLY valid JSON matching the schema. No markdown.');
     } catch (err2) {
       const msg2 = err2 instanceof Error ? err2.message : String(err2);
-      if (/quota|429/i.test(msg2)) throw new AiProviderError('AI quota exceeded', 'quota');
-      if (/API key|PERMISSION/i.test(msg2)) throw new AiProviderError(msg2, 'missing_key');
-      throw new AiProviderError(`Invalid AI response: ${msg2}`, 'invalid_json');
+      const code2 = classify(msg2);
+      throw new AiProviderError(msg2.slice(0, 300), code2);
     }
   }
 }

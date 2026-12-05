@@ -125,9 +125,17 @@ describe('six judge scenarios', () => {
 });
 
 describe('edge rules', () => {
+  it('short mid attempt gets Hint 1, not clarify', async () => {
+    const s = startSession();
+    const first = await handleMessage(s.sessionId, 'it starts from mid');
+    expect(first.clarificationUsed).toBe(false);
+    expect(first.hintCount).toBe(1);
+    expect(first.runCompleted).toBe(false);
+  });
+
   it('clarification on turn 1 blocks hint 2', async () => {
     const s = startSession();
-    // Short ambiguous → insufficient → clarify
+    // Vague non-DSA ask → clarify
     const first = await handleMessage(s.sessionId, 'please check this');
     expect(first.clarificationUsed).toBe(true);
     expect(first.hintCount).toBe(0);

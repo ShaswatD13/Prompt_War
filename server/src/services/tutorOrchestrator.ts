@@ -127,6 +127,8 @@ export async function handleMessage(
 
     // Deterministic verify first for attempts
     const preVerify = verifyLearnerText(message, null);
+    const hasSearchSignal =
+      /(mid|low|high|array|index|target|binary|search|half|sorted|floor)/i.test(message);
 
     let ai;
     let source: 'gemini' | 'fallback' = 'gemini';
@@ -145,14 +147,16 @@ export async function handleMessage(
         hintCount: session.hintCount,
         verifiedCorrect: preVerify.isCorrect,
         verifiedPartial: preVerify.isPartial,
-        insufficient: !preVerify.isCorrect && !preVerify.isPartial && message.trim().length < 40,
+        // Only clarify when there is no Binary Search signal at all
+        insufficient: !hasSearchSignal && message.trim().length < 24,
         misconceptionTag: preVerify.misconceptionTag,
       });
       pushEvent(session, 'fallback_used', 'GEMINI_API_KEY missing; labelled fallback', 'fallback');
     } else {
       try {
         const allowed: string[] = [];
-        if (!session.clarificationUsed) allowed.push('clarify');
+        // Prefer hints over clarify when the learner already mentioned search concepts
+        if (!session.clarificationUsed && !hasSearchSignal) allowed.push('clarify');
         if (session.hintCount === 0) allowed.push('hint_1');
         if (session.hintCount === 1 && !session.clarificationUsed) allowed.push('hint_2');
         allowed.push('redirect', 'summary');
@@ -172,16 +176,28 @@ export async function handleMessage(
         pushEvent(session, 'ai_assessment', 'Gemini assessment received', ai.correctness);
       } catch (err) {
         if (err instanceof AiProviderError) {
-          // Do NOT consume turn on provider failure
+          // Labelled rule-based fallback when provider fails (turn still processed).
           pushEvent(session, 'provider_failure', err.message, err.code);
-          throw Object.assign(
-            new Error(
-              `AI provider unavailable (${err.code}). Your turn was NOT consumed. Please retry.`,
-            ),
-            { status: 503, code: err.code },
+          source = 'fallback';
+          session.usedFallback = true;
+          ai = fallbackAssessment({
+            learnerMessage: message,
+            hintCount: session.hintCount,
+            verifiedCorrect: preVerify.isCorrect,
+            verifiedPartial: preVerify.isPartial,
+            insufficient: !hasSearchSignal && message.trim().length < 24,
+            misconceptionTag: preVerify.misconceptionTag,
+          });
+          ai.message = `[Provider fallback — not live AI: ${err.code}] ${ai.message}`;
+          pushEvent(
+            session,
+            'fallback_used',
+            'Gemini unavailable; using labelled rule-based fallback',
+            err.code,
           );
+        } else {
+          throw err;
         }
-        throw err;
       }
     }
 
@@ -197,11 +213,22 @@ export async function handleMessage(
       pushEvent(session, 'verifier_confirmed', 'Evidence verified', `correct=${verified.isCorrect}`);
     }
 
+    // Incomplete Binary Search attempts (e.g. "it starts from mid") get a hint, not clarify
     const isInsufficient =
       inputType === 'attempt' &&
       !verified.isCorrect &&
       !verified.isPartial &&
-      (ai?.correctness === 'insufficient' || message.trim().split(/\s+/).length < 12);
+      !hasSearchSignal &&
+      (ai?.correctness === 'insufficient' || message.trim().split(/\s+/).length < 4);
+
+    // If the model still asked to "clarify which part", replace with a real Hint 1 for on-topic attempts
+    let tutorDraft = ai?.message || '';
+    if (
+      hasSearchSignal &&
+      /clarify which part|which part of your attempt|would you like me to evaluate/i.test(tutorDraft)
+    ) {
+      tutorDraft = '';
+    }
 
     const decision = decideAfterAssessment({
       session,
@@ -209,10 +236,13 @@ export async function handleMessage(
       isPartial: verified.isPartial,
       isInsufficient:
         isInsufficient ||
-        (inputType === 'help_request' && !session.clarificationUsed && session.turnCount === 0),
+        (inputType === 'help_request' &&
+          !hasSearchSignal &&
+          !session.clarificationUsed &&
+          session.turnCount === 0),
       evidence: verified.evidence.length ? verified.evidence : emptyEvidence(),
       misconceptionTag: verified.misconceptionTag,
-      aiMessage: ai?.message || '',
+      aiMessage: tutorDraft,
       inputKind:
         inputType === 'help_request'
           ? 'attempt'

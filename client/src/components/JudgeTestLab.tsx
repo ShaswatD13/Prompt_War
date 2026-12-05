@@ -43,7 +43,7 @@ export function JudgeTestLab({ onPrefill, disabled }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
-    <section className="glass rounded-2xl p-4">
+    <section className="surface rounded-2xl p-4">
       <button
         type="button"
         className="flex w-full items-center justify-between text-left"
@@ -59,7 +59,7 @@ export function JudgeTestLab({ onPrefill, disabled }: Props) {
       {open ? (
         <div className="mt-3 space-y-2">
           <p className="text-xs text-muted">
-            Presets only prefill the input box. Submitting uses the live tutoring pipeline — not scripted fake AI.
+            Presets only prefill the input. Submits use the live tutoring pipeline.
           </p>
           <div className="flex flex-wrap gap-2">
             {PRESETS.map((p) => (
@@ -68,7 +68,7 @@ export function JudgeTestLab({ onPrefill, disabled }: Props) {
                 type="button"
                 disabled={disabled}
                 onClick={() => onPrefill(p.text)}
-                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs hover:bg-white/5 disabled:opacity-50"
+                className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink hover:bg-lavender disabled:opacity-50"
               >
                 {p.label}
               </button>

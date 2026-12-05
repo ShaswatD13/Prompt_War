@@ -22,8 +22,10 @@ RULES:
 5. Hint 1 goal: guide first mid calculation and comparison with target.
 6. Hint 2 goal: help narrow the range after the first comparison without revealing the final answer.
 7. Clarification must be neutral — do NOT mention low, high, mid, halves, calculations, or the answer.
-8. Respond with STRICT JSON only (no markdown fences) matching the schema provided.
-9. Personality: patient, encouraging, beginner-friendly, concise, never judgmental.
+8. Prefer a progressive HINT over clarification whenever the learner mentions mid/low/high/array/search — short incomplete attempts are HINTS, not clarifications.
+9. Keep tutor messages concise (2–4 short sentences). Do not ask "which part should I evaluate?".
+10. Respond with STRICT JSON only (no markdown fences) matching the schema provided.
+11. Personality: patient, encouraging, beginner-friendly, concise, never judgmental.
 `;
 }
 

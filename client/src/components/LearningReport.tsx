@@ -9,21 +9,22 @@ interface Props {
 }
 
 const labelStyles: Record<string, string> = {
-  'Demonstrated Understanding': 'border-emerald-400/50 bg-emerald-400/10 text-emerald-200',
-  Developing: 'border-cyan/50 bg-cyan/10 text-cyan',
-  'Getting Started': 'border-amber-300/50 bg-amber-300/10 text-amber-100',
+  'Demonstrated Understanding': 'border-success/30 bg-success/10 text-success',
+  Developing: 'border-cyan/40 bg-cyan/10 text-ink',
+  'Getting Started': 'border-warning/30 bg-warning/10 text-warning',
 };
 
 export function LearningReportView({ report, solution, onNewRun, busy }: Props) {
   return (
-    <section className="glass rounded-2xl p-5 md:p-6" aria-labelledby="report-heading">
-      <h2 id="report-heading" className="font-[family-name:var(--font-display)] text-xl font-semibold">
+    <section className="surface rounded-2xl p-5 md:p-6" aria-labelledby="report-heading">
+      <p className="text-xs font-medium uppercase tracking-[0.16em] text-violet">Learning Insights</p>
+      <h2 id="report-heading" className="mt-1 font-[family-name:var(--font-display)] text-xl font-semibold">
         Learning report
       </h2>
       <div className={`mt-3 inline-flex rounded-full border px-3 py-1 text-sm ${labelStyles[report.label]}`}>
         {report.label}
       </div>
-      <p className="mt-3 text-sm text-muted leading-relaxed">{report.explanation}</p>
+      <p className="mt-3 text-sm leading-relaxed text-muted">{report.explanation}</p>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
         <div>
@@ -53,14 +54,10 @@ export function LearningReportView({ report, solution, onNewRun, busy }: Props) 
           {report.evidence.map((e) => (
             <li
               key={e.criterion}
-              className="flex flex-col gap-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-1 rounded-xl border border-line bg-canvas px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
             >
-              <span className="capitalize">{e.criterion.replaceAll('_', ' ')}</span>
-              <span
-                className={
-                  e.status === 'demonstrated' ? 'text-emerald-300' : 'text-muted'
-                }
-              >
+              <span className="capitalize text-ink">{e.criterion.replaceAll('_', ' ')}</span>
+              <span className={e.status === 'demonstrated' ? 'text-success' : 'text-muted'}>
                 {e.status === 'demonstrated' ? 'Demonstrated' : 'Not yet demonstrated'}
               </span>
               {e.learnerEvidence ? (
@@ -71,9 +68,9 @@ export function LearningReportView({ report, solution, onNewRun, busy }: Props) 
         </ul>
       </div>
 
-      <div className="mt-5 rounded-xl border border-cyan/30 bg-cyan/5 p-4">
-        <h3 className="text-sm font-medium text-cyan">Next step</h3>
-        <p className="mt-1 text-sm">{report.nextStep}</p>
+      <div className="mt-5 rounded-xl border border-cyan/30 bg-cyan/10 p-4">
+        <h3 className="text-sm font-medium text-ink">Next step</h3>
+        <p className="mt-1 text-sm text-muted">{report.nextStep}</p>
       </div>
 
       {solution ? (
@@ -92,7 +89,7 @@ export function LearningReportView({ report, solution, onNewRun, busy }: Props) 
             </thead>
             <tbody>
               {solution.iterations.map((row) => (
-                <tr key={row.iteration} className="border-t border-white/10">
+                <tr key={row.iteration} className="border-t border-line">
                   <td className="py-1 pr-2">{row.iteration}</td>
                   <td className="py-1 pr-2">{row.low}</td>
                   <td className="py-1 pr-2">{row.high}</td>
@@ -106,12 +103,7 @@ export function LearningReportView({ report, solution, onNewRun, busy }: Props) 
         </div>
       ) : null}
 
-      <button
-        type="button"
-        onClick={onNewRun}
-        disabled={busy}
-        className="mt-6 inline-flex items-center gap-2 rounded-xl bg-violet px-4 py-2.5 text-sm font-medium text-white hover:bg-violet/90 disabled:opacity-50"
-      >
+      <button type="button" onClick={onNewRun} disabled={busy} className="btn-primary mt-6 text-sm">
         <RotateCcw className="h-4 w-4" aria-hidden />
         Start New Run
       </button>

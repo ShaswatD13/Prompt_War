@@ -30,13 +30,13 @@ export function clarificationIsNeutral(message: string): boolean {
 }
 
 export const SAFE_HINT_1 =
-  'Instead of checking every element individually, Binary Search examines the middle of the current range. How would you calculate that middle position using the first and last indices, then compare that element with the target?';
+  'Good start — you look at the middle. Now compute mid = floor((low + high) / 2) with low=0 and high=8, then compare array[mid] with 31. What do you get?';
 
 export const SAFE_HINT_2 =
-  'After comparing the middle element with your target, think about which half can no longer contain the target. What should happen to the search boundaries so that only the possible half remains? Do not jump to the final index yet — walk the next iteration.';
+  'After that first comparison, discard the half that cannot hold 31 and update low or high. Walk the next iteration — don’t jump to the final index yet.';
 
 export const SAFE_CLARIFY =
-  'Could you clarify which part of your attempt you would like me to evaluate?';
+  'Please share your Binary Search steps for this array and target.';
 
 export const SAFE_REDIRECT =
   'Please stay focused on explaining how Binary Search finds the target in the practice array shown on the left.';
